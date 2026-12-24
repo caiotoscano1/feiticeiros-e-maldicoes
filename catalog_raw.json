@@ -109,7 +109,30 @@
       "name": "Feiticeiro Companheiro",
       "category": "Geral",
       "prereq": "",
-      "desc": "Em busca de garantir o sucesso, você recruta um feiticeiro para ser seu companheiro. Você recebe um aliado de um tipo a sua escolha: entre o nível 1 a 5, ele é iniciante; entre o nível 6 e 10, ele é veterano e, a partir do nível 11, ele se torna um mestre."
+      "desc": "Em busca de garantir o sucesso, você recruta um feiticeiro para ser seu companheiro. Você recebe um aliado de um tipo a sua escolha: entre o nível 1 a 5, ele é iniciante; entre o nível 6 e 10, ele é veterano e, a partir do nível 11, ele se torna um mestre.",
+      "auto": {
+        "repeatable": true,
+        "choiceType": "allyType",
+        "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–10, Mestre 11+)",
+        "choices": [
+          "Analista",
+          "Assassino",
+          "Auxiliar",
+          "Combatente",
+          "Disparador",
+          "Elementalista",
+          "Especialista",
+          "Médico",
+          "Protetor"
+        ],
+        "effects": [
+          {
+            "type": "grantAlly",
+            "tierScale": "1_6_11",
+            "target": "$choice"
+          }
+        ]
+      }
     },
     {
       "name": "Guarda Infalível",
@@ -269,7 +292,14 @@
       "name": "Técnicas Defensivas de Escudo",
       "category": "Geral",
       "prereq": "",
-      "desc": "Você aperfeiçoa o uso do seu escudo para colocá-lo por completo na sua defesa. Ao invés de receber penalidade, você passa a adicionar o bônus do escudo em testes de resistência de reflexos para resistir a efeitos e ataques. Caso você seja submetido a um efeito que o permita realizar um teste de resistência para receber apenas metade do dano e suceda, você pode usar sua reação para transformar o resultado em um sucesso crítico, utilizando do seu escudo para anular os efeitos do ataque em você."
+      "desc": "Você aperfeiçoa o uso do seu escudo para colocá-lo por completo na sua defesa. Ao invés de receber penalidade, você passa a adicionar o bônus do escudo em testes de resistência de reflexos para resistir a efeitos e ataques. Caso você seja submetido a um efeito que o permita realizar um teste de resistência para receber apenas metade do dano e suceda, você pode usar sua reação para transformar o resultado em um sucesso crítico, utilizando do seu escudo para anular os efeitos do ataque em você.",
+      "auto": {
+        "effects": [
+          {
+            "type": "shieldDefensiveTech"
+          }
+        ]
+      }
     },
     {
       "name": "Tempestade de Ideias",
@@ -327,6 +357,9 @@
             "type": "skillBonus",
             "target": "Integridade",
             "value": 5
+          },
+          {
+            "type": "soulRDHalfLevel"
           }
         ]
       }
@@ -595,6 +628,10 @@
           {
             "type": "skillDoubleMaestria",
             "target": "Integridade"
+          },
+          {
+            "type": "soulRD",
+            "value": 5
           }
         ]
       }
@@ -603,7 +640,14 @@
       "name": "Familiaridade com Técnica",
       "category": "Origem",
       "prereq": "Origem Inato, Nível 12",
-      "desc": "Com a sua técnica amaldiçoada sendo parte da sua individualidade, você se torna cada vez mais e mais familiar com ela, otimizando-a em custo ou poder. Você pode escolher duas habilidades de técnica para ou reduzir o custo em um valor igual a metade do seu bônus de maestria ou aumentar o seu dano em dois dados. [Pré-Requisito: Origem Inato, Nível 12]"
+      "desc": "Com a sua técnica amaldiçoada sendo parte da sua individualidade, você se torna cada vez mais e mais familiar com ela, otimizando-a em custo ou poder. Você pode escolher duas habilidades de técnica para ou reduzir o custo em um valor igual a metade do seu bônus de maestria ou aumentar o seu dano em dois dados. [Pré-Requisito: Origem Inato, Nível 12]",
+      "auto": {
+        "effects": [
+          {
+            "type": "familiaridadeTecnica"
+          }
+        ]
+      }
     },
     {
       "name": "Ideias Originais",
@@ -613,8 +657,9 @@
       "auto": {
         "effects": [
           {
-            "type": "note",
-            "value": "+1 hab. técnica (sem contar no máx; +1 no nív 10)"
+            "type": "freeTechSkillsLevel10",
+            "low": 1,
+            "high": 2
           }
         ]
       }
@@ -642,6 +687,10 @@
           {
             "type": "maxTechSkills",
             "value": 2
+          },
+          {
+            "type": "freeTechSkills",
+            "value": 1
           }
         ]
       }
@@ -726,7 +775,16 @@
       "name": "Estudo Amaldiçoado",
       "category": "Origem",
       "prereq": "Origem Sem Técnica",
-      "desc": "Você estuda sobre a energia amaldiçoada ao máximo, conseguindo descobrir uma nova maneira de a utilizar. Ao obter este talento, você recebe uma aptidão amaldiçoada a sua escolha, desde que atenda aos requisitos. Você pode pegar este talento uma quantidade de vezes igual ao seu bônus de maestria. [Pré-Requisito: Origem Sem Técnica]"
+      "desc": "Você estuda sobre a energia amaldiçoada ao máximo, conseguindo descobrir uma nova maneira de a utilizar. Ao obter este talento, você recebe uma aptidão amaldiçoada a sua escolha, desde que atenda aos requisitos. Você pode pegar este talento uma quantidade de vezes igual ao seu bônus de maestria. [Pré-Requisito: Origem Sem Técnica]",
+      "auto": {
+        "repeatable": true,
+        "effects": [
+          {
+            "type": "note",
+            "value": "+1 Aptidão Amaldiçoada"
+          }
+        ]
+      }
     },
     {
       "name": "Expansão de Estilo",
@@ -752,7 +810,25 @@
       "name": "Núcleos Especializados",
       "category": "Origem",
       "prereq": "Origem Corpo Amaldiçoado, Nível 10",
-      "desc": "Cada um dos seus núcleos tem uma mutação peculiar, especializando-os em algo. Para cada núcleo, você pode escolher um tipo de dano para ser imune a e uma perícia para aplicar o dobro do bônus de maestria em rolagens usando ela. Este talento afeta todos os seus núcleos, desde que um deles o possua. [Pré-Requisito: Origem Corpo Amaldiçoado, Nível 10]"
+      "desc": "Cada um dos seus núcleos tem uma mutação peculiar, especializando-os em algo. Para cada núcleo, você pode escolher um tipo de dano para ser imune a e uma perícia para aplicar o dobro do bônus de maestria em rolagens usando ela. Este talento afeta todos os seus núcleos, desde que um deles o possua. [Pré-Requisito: Origem Corpo Amaldiçoado, Nível 10]",
+      "auto": {
+        "choiceType": "threeSkills",
+        "choiceLabel": "3 Perícias dos Núcleos (2× Maestria cada)",
+        "effects": [
+          {
+            "type": "skillDoubleMaestria",
+            "target": "$choice1"
+          },
+          {
+            "type": "skillDoubleMaestria",
+            "target": "$choice2"
+          },
+          {
+            "type": "skillDoubleMaestria",
+            "target": "$choice3"
+          }
+        ]
+      }
     },
     {
       "name": "Núcleos Reforçados",
@@ -775,13 +851,41 @@
       "name": "Aura Elemental",
       "category": "Aura",
       "prereq": "",
-      "desc": "Você converte as propriedades da sua aura, imbuindo-a com um elemento, para assim ser capaz de alterar o tipo de dano causado pelos seus ataques com armas. Ao obter essa habilidade, você pode escolher um dos tipos de danos elementais para ser o novo tipo de dano dos seus ataques com armas. São eles: ácido, chocante, congelante, de força, necrótico, psíquico, queimante, radiante e venenoso. Dentro de combate, como uma ação livre, você pode desabilitar a aura elemental, retornando os seus ataques ao tipo de dano padrão."
+      "desc": "Você converte as propriedades da sua aura, imbuindo-a com um elemento, para assim ser capaz de alterar o tipo de dano causado pelos seus ataques com armas. Ao obter essa habilidade, você pode escolher um dos tipos de danos elementais para ser o novo tipo de dano dos seus ataques com armas. São eles: ácido, chocante, congelante, de força, necrótico, psíquico, queimante, radiante e venenoso. Dentro de combate, como uma ação livre, você pode desabilitar a aura elemental, retornando os seus ataques ao tipo de dano padrão.",
+      "auto": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Elemento da Aura Elemental",
+        "choices": [
+          "Ácido",
+          "Chocante",
+          "Congelante",
+          "Força",
+          "Necrótico",
+          "Psíquico",
+          "Queimante",
+          "Radiante",
+          "Venenoso"
+        ],
+        "effects": [
+          {
+            "type": "auraElemental",
+            "target": "$choice"
+          }
+        ]
+      }
     },
     {
       "name": "Aura Elemental Aprimorada",
       "category": "Aura",
       "prereq": "Aura Elemental",
-      "desc": "Ao já ter uma aura elemental, você se foca em melhorar tal propriedade, aumentando o dano causado e tornando-se resistente a ele. Ao obter essa habilidade, todo ataque feito com corpo-a-corpo ou com arma causa 1d6 de dano adicional do tipo escolhido previamente. Além disso, você se torna resistente ao tipo de dano escolhido. Com Nível de Aptidão em Energia 2, o dano adicional se torna 1d8; com nível de aptidão 3, se torna 1d10 e, com nível de aptidão 5, se torna 1d12. [Pré-Requisito: Aura Elemental]"
+      "desc": "Ao já ter uma aura elemental, você se foca em melhorar tal propriedade, aumentando o dano causado e tornando-se resistente a ele. Ao obter essa habilidade, todo ataque feito com corpo-a-corpo ou com arma causa 1d6 de dano adicional do tipo escolhido previamente. Além disso, você se torna resistente ao tipo de dano escolhido. Com Nível de Aptidão em Energia 2, o dano adicional se torna 1d8; com nível de aptidão 3, se torna 1d10 e, com nível de aptidão 5, se torna 1d12. [Pré-Requisito: Aura Elemental]",
+      "auto": {
+        "effects": [
+          {
+            "type": "auraElementalAprimorada"
+          }
+        ]
+      }
     },
     {
       "name": "Aura Reforçada",
@@ -791,8 +895,8 @@
       "auto": {
         "effects": [
           {
-            "type": "note",
-            "value": "RD Física = 2 × Aptidão em Energia"
+            "type": "rdFisicaTwiceApt",
+            "target": "energia"
           }
         ]
       }
@@ -801,13 +905,29 @@
       "name": "Aura Impenetrável",
       "category": "Aura",
       "prereq": "Aura Reforçada, Nível 10 e Nível de Aptidão em Energia 2",
-      "desc": "Melhorando ainda mais o fluxo, você se torna capaz de transformar a sua aura em uma fortaleza impenetrável contra simples golpes físicos. Ao obter essa habilidade, você pode, como uma ação bônus, transformar a sua aura em impenetrável por 1 rodada, gastando 3 pontos de energia amaldiçoada. Enquanto sua aura estiver impenetrável, você recebe resistência a dano cortante, perfurante e de impacto. [Pré-Requisito: Aura Reforçada, Nível 10 e Nível de Aptidão em Energia 2]"
+      "desc": "Melhorando ainda mais o fluxo, você se torna capaz de transformar a sua aura em uma fortaleza impenetrável contra simples golpes físicos. Ao obter essa habilidade, você pode, como uma ação bônus, transformar a sua aura em impenetrável por 1 rodada, gastando 3 pontos de energia amaldiçoada. Enquanto sua aura estiver impenetrável, você recebe resistência a dano cortante, perfurante e de impacto. [Pré-Requisito: Aura Reforçada, Nível 10 e Nível de Aptidão em Energia 2]",
+      "auto": {
+        "defaultInactive": true,
+        "effects": [
+          {
+            "type": "resistPhysical"
+          }
+        ]
+      }
     },
     {
       "name": "Casulo de Energia",
       "category": "Aura",
       "prereq": "Aura Impenetrável, Nível 12 e Nível de Aptidão em Energia 4",
-      "desc": "Evoluindo ao limite o fluxo da aura, você consegue a deixar tão densa e maciça que se torna um casulo protetivo. Ao obter essa habilidade você pode, como uma ação comum, formar um casulo de energia por 1 rodada, gastando 6 pontos de energia amaldiçoada. Enquanto o casulo estiver ativo, você recebe imunidade a dano cortante, perfurante e de impacto. [Pré-Requisito: Aura Impenetrável, Nível 12 e Nível de Aptidão em Energia 4]"
+      "desc": "Evoluindo ao limite o fluxo da aura, você consegue a deixar tão densa e maciça que se torna um casulo protetivo. Ao obter essa habilidade você pode, como uma ação comum, formar um casulo de energia por 1 rodada, gastando 6 pontos de energia amaldiçoada. Enquanto o casulo estiver ativo, você recebe imunidade a dano cortante, perfurante e de impacto. [Pré-Requisito: Aura Impenetrável, Nível 12 e Nível de Aptidão em Energia 4]",
+      "auto": {
+        "defaultInactive": true,
+        "effects": [
+          {
+            "type": "immunePhysical"
+          }
+        ]
+      }
     },
     {
       "name": "Aura Inofensiva",
@@ -852,7 +972,15 @@
       "name": "Aura Maciça",
       "category": "Aura",
       "prereq": "Constituição 16",
-      "desc": "Sua aura é tão densa que parece começar a tomar uma forma maciça, dificultando os inimigos a conseguirem realmente acertá-lo. Sua Classe de Armadura aumenta em um valor igual a 1 + seu Nível de Aptidão em Energia. [Pré-Requisito: Constituição 16]"
+      "desc": "Sua aura é tão densa que parece começar a tomar uma forma maciça, dificultando os inimigos a conseguirem realmente acertá-lo. Sua Classe de Armadura aumenta em um valor igual a 1 + seu Nível de Aptidão em Energia. [Pré-Requisito: Constituição 16]",
+      "auto": {
+        "effects": [
+          {
+            "type": "caAddOnePlusApt",
+            "target": "energia"
+          }
+        ]
+      }
     },
     {
       "name": "Aura Chamativa",
@@ -870,13 +998,42 @@
       "name": "Afinidade Ampliada",
       "category": "Aura",
       "prereq": "",
-      "desc": "Sua aura é aprimorada para ter uma maior afinidade com um elemento específico. Ao obter essa habilidade, você escolhe um tipo de dano elemental. Sempre que você infligir dano desse tipo específico, você causa dano adicional igual a 1 + o seu Nível de Aptidão em Energia no total de dano."
+      "desc": "Sua aura é aprimorada para ter uma maior afinidade com um elemento específico. Ao obter essa habilidade, você escolhe um tipo de dano elemental. Sempre que você infligir dano desse tipo específico, você causa dano adicional igual a 1 + o seu Nível de Aptidão em Energia no total de dano.",
+      "auto": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Elemento da Afinidade (+1 + Apt. Energia no dano)",
+        "choices": [
+          "Ácido",
+          "Chocante",
+          "Congelante",
+          "Força",
+          "Necrótico",
+          "Psíquico",
+          "Queimante",
+          "Radiante",
+          "Venenoso"
+        ],
+        "effects": [
+          {
+            "type": "afinidadeAmpliada",
+            "target": "$choice"
+          }
+        ]
+      }
     },
     {
       "name": "Absorção Elemental",
       "category": "Aura",
       "prereq": "Aura Elemental",
-      "desc": "Uma aura pronta para absorver e armazenar elementos, podendo depois liberá-los em seus próprios ataques. Sempre que você receber dano elemental, você pode usar sua reação para absorver parte dele e guardar. Isso não reduz o dano, mas, na próxima vez em que você realizar um ataque você pode adicionar Xd6 de dano do mesmo tipo. X é igual ao seu Nível de Aptidão em Energia. Esta habilidade não é cumulativa. [Pré-Requisito: Aura Elemental]"
+      "desc": "Uma aura pronta para absorver e armazenar elementos, podendo depois liberá-los em seus próprios ataques. Sempre que você receber dano elemental, você pode usar sua reação para absorver parte dele e guardar. Isso não reduz o dano, mas, na próxima vez em que você realizar um ataque você pode adicionar Xd6 de dano do mesmo tipo. X é igual ao seu Nível de Aptidão em Energia. Esta habilidade não é cumulativa. [Pré-Requisito: Aura Elemental]",
+      "auto": {
+        "defaultInactive": true,
+        "effects": [
+          {
+            "type": "absorcaoElemental"
+          }
+        ]
+      }
     },
     {
       "name": "Aura de Contenção",
@@ -906,7 +1063,15 @@
       "name": "Aura Movediça",
       "category": "Aura",
       "prereq": "",
-      "desc": "Você molda a sua aura para ser efetiva contra projéteis, deixando-os mais lentos em seu percurso, em um efeito movediço. Você recebe RD contra ataques a distância igual ao dobro do seu Nível de Aptidão em Energia."
+      "desc": "Você molda a sua aura para ser efetiva contra projéteis, deixando-os mais lentos em seu percurso, em um efeito movediço. Você recebe RD contra ataques a distância igual ao dobro do seu Nível de Aptidão em Energia.",
+      "auto": {
+        "effects": [
+          {
+            "type": "rdRangedTwiceApt",
+            "target": "energia"
+          }
+        ]
+      }
     },
     {
       "name": "Enganação Projetada",
@@ -942,7 +1107,15 @@
       "name": "Aura Excessiva",
       "category": "Aura",
       "prereq": "Aura Reforçada, Constituição 16 e Nível 8",
-      "desc": "O fluxo de energia da sua aura se torna excessivo, liberando quantidades tão exageradas que consegue resistir a danos além dos físicos. No começo de toda rodada você pode escolher pagar 2 pontos de energia amaldiçoada. Caso o faça, sua redução de dano da Aura Reforçada passa a contar para todos os tipos de dano, exceto na alma. [Pré-Requisito: Aura Reforçada, Constituição 16 e Nível 8]"
+      "desc": "O fluxo de energia da sua aura se torna excessivo, liberando quantidades tão exageradas que consegue resistir a danos além dos físicos. No começo de toda rodada você pode escolher pagar 2 pontos de energia amaldiçoada. Caso o faça, sua redução de dano da Aura Reforçada passa a contar para todos os tipos de dano, exceto na alma. [Pré-Requisito: Aura Reforçada, Constituição 16 e Nível 8]",
+      "auto": {
+        "defaultInactive": true,
+        "effects": [
+          {
+            "type": "auraExcessiva"
+          }
+        ]
+      }
     },
     {
       "name": "Rastreio Avançado",
@@ -954,7 +1127,15 @@
       "name": "Leitura Rápida de Energia",
       "category": "Controle e Leitura",
       "prereq": "",
-      "desc": "Treinando e se adaptando a ler rapidamente auras, você adquire uma maior capacidade de prever a próxima ação dos usuários de energia amaldiçoada, o que te favorece não só ofensivamente, mas defensivamente também. Você não pode receber desvantagem ou prejuízos para acertar inimigos por causa de aura, e inimigos não recebem bônus de Classe de Armadura por aura contra você. Sua classe de armadura aumenta em um valor igual ao seu nível de aptidão em Controle e Leitura."
+      "desc": "Treinando e se adaptando a ler rapidamente auras, você adquire uma maior capacidade de prever a próxima ação dos usuários de energia amaldiçoada, o que te favorece não só ofensivamente, mas defensivamente também. Você não pode receber desvantagem ou prejuízos para acertar inimigos por causa de aura, e inimigos não recebem bônus de Classe de Armadura por aura contra você. Sua classe de armadura aumenta em um valor igual ao seu nível de aptidão em Controle e Leitura.",
+      "auto": {
+        "effects": [
+          {
+            "type": "caAddApt",
+            "target": "controle"
+          }
+        ]
+      }
     },
     {
       "name": "Canalizar em Golpe",
@@ -1195,7 +1376,16 @@
       "name": "Abençoado pelas Faíscas Negras",
       "category": "Especial",
       "prereq": "Nível 15, Raio Negro, Nível de Aptidão em Controle e Leitura 4 e Nível de Aptidão em Energia 3",
-      "desc": "[Pré-Requisito: Nível 15, Raio Negro, Nível de Aptidão em Controle e Leitura 4 e Nível de Aptidão em Energia 3] [Embora o raio negro seja algo incontrolável, você se foca tanto nisso que parece começar a conseguir cativar as faíscas negras, as quais te abençoam. Você passa a usar o kokusen, por padrão, em um 19 e em um 20 no dado. Ao atingir um Raio Negro, caso uma criatura falhe no TR de Fortitude, ela passa a perder uma ação e a sua reação. Além disso, após acertar um kokusen, você recebe um bônus de +3 em rolagens de ataque pelo resto da cena.]"
+      "desc": "[Pré-Requisito: Nível 15, Raio Negro, Nível de Aptidão em Controle e Leitura 4 e Nível de Aptidão em Energia 3] [Embora o raio negro seja algo incontrolável, você se foca tanto nisso que parece começar a conseguir cativar as faíscas negras, as quais te abençoam. Você passa a usar o kokusen, por padrão, em um 19 e em um 20 no dado. Ao atingir um Raio Negro, caso uma criatura falhe no TR de Fortitude, ela passa a perder uma ação e a sua reação. Além disso, após acertar um kokusen, você recebe um bônus de +3 em rolagens de ataque pelo resto da cena.]",
+      "auto": {
+        "defaultInactive": true,
+        "effects": [
+          {
+            "type": "allHitBonus",
+            "value": 3
+          }
+        ]
+      }
     },
     {
       "name": "Reversão de Técnica",
@@ -1811,7 +2001,13 @@
       {
         "name": "Ataque Inconsequente",
         "prereq": "",
-        "desc": "Você pode sacrificar sua defesa em troca de ataques mais poderosos. Uma vez por rodada, ao realizar um ataque, você pode decidir atacar inconsequentemente: o ataque inconsequente é feito com vantagem e causa +5 de dano. Porém, você recebe em troca uma penalidade de -5 na sua CA, até o começo do seu próximo turno."
+        "desc": "Você pode sacrificar sua defesa em troca de ataques mais poderosos. Uma vez por rodada, ao realizar um ataque, você pode decidir atacar inconsequentemente: o ataque inconsequente é feito com vantagem e causa +5 de dano. Porém, você recebe em troca uma penalidade de -5 na sua CA, até o começo do seu próximo turno.",
+        "effects": [
+          {
+            "type": "ataqueInconsequente"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Ação Ágil",
@@ -1861,7 +2057,14 @@
       {
         "name": "Finta Melhorada",
         "prereq": "",
-        "desc": "Você encontra uma maneira de desenvolver a finta, sendo mais difícil prever seu próximo movimento. Você passa a poder somar o seu Modificador de Destreza, ao invés de Carisma, em rolagens de Enganação para fintar. Além disso, acertar um inimigo desprevenido pela sua finta causa um dado de dano adicional."
+        "desc": "Você encontra uma maneira de desenvolver a finta, sendo mais difícil prever seu próximo movimento. Você passa a poder somar o seu Modificador de Destreza, ao invés de Carisma, em rolagens de Enganação para fintar. Além disso, acertar um inimigo desprevenido pela sua finta causa um dado de dano adicional.",
+        "effects": [
+          {
+            "type": "skillReplaceAttrIfHigher",
+            "target": "Enganação",
+            "attr": "des"
+          }
+        ]
       },
       {
         "name": "Foguete sem Ré",
@@ -1932,7 +2135,13 @@
       {
         "name": "Brutalidade",
         "prereq": "Nível 4",
-        "desc": "Você se torna capaz de usar a energia amaldiçoada para forçar o seu corpo a um estado de maior força, chamado de Estado de Brutalidade. Como uma ação livre, você pode gastar 1 ponto de energia amaldiçoada para adentrar no estado de brutalidade, recebendo +1 em rolagens de ataque e +2 de dano, mas não pode manter concentração em nada e nem usar habilidades de técnica. A brutalidade acaba se, no fim da rodada, você não tiver atacado nenhum inimigo, ou se você encerrar previamente como uma ação livre, após ao menos um turno mantido. A cada quatro níveis, você pode gastar 1 ponto de energia a mais para aumentar ambos os bônus em +1. Pré-Requisito: Nível 4."
+        "desc": "Você se torna capaz de usar a energia amaldiçoada para forçar o seu corpo a um estado de maior força, chamado de Estado de Brutalidade. Como uma ação livre, você pode gastar 1 ponto de energia amaldiçoada para adentrar no estado de brutalidade, recebendo +1 em rolagens de ataque e +2 de dano, mas não pode manter concentração em nada e nem usar habilidades de técnica. A brutalidade acaba se, no fim da rodada, você não tiver atacado nenhum inimigo, ou se você encerrar previamente como uma ação livre, após ao menos um turno mantido. A cada quatro níveis, você pode gastar 1 ponto de energia a mais para aumentar ambos os bônus em +1. Pré-Requisito: Nível 4.",
+        "effects": [
+          {
+            "type": "estadoBrutalidade"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Dedicação em Arma",
@@ -1947,7 +2156,12 @@
       {
         "name": "Fluxo",
         "prereq": "",
-        "desc": "Conforme se empolga, você cada vez mais se aproxima de entrar “na zona”, um estado de completo foco e imersão na luta. A cada nível de empolgação que você subir, você recebe +1 em rolagens de acerto e de dano, até um máximo de +4, com nível de empolgação 5. Pré- Requisito: Nível 4."
+        "desc": "Conforme se empolga, você cada vez mais se aproxima de entrar “na zona”, um estado de completo foco e imersão na luta. A cada nível de empolgação que você subir, você recebe +1 em rolagens de acerto e de dano, até um máximo de +4, com nível de empolgação 5. Pré- Requisito: Nível 4.",
+        "effects": [
+          {
+            "type": "fluxoEmpolgacao"
+          }
+        ]
       },
       {
         "name": "Fúria da Vingança",
@@ -1962,7 +2176,12 @@
       {
         "name": "Ignorar Dor",
         "prereq": "",
-        "desc": "Seu desejo por uma boa luta é constante, permitindo-o até mesmo ignorar parte da dor que seja infligida em você. Você recebe redução de danos contra todos os tipos, menos alma, igual ao seu nível de empolgação atual. Contra danos físicos, a redução de dano é dobrada. Pré- Requisito: Nível 5."
+        "desc": "Seu desejo por uma boa luta é constante, permitindo-o até mesmo ignorar parte da dor que seja infligida em você. Você recebe redução de danos contra todos os tipos, menos alma, igual ao seu nível de empolgação atual. Contra danos físicos, a redução de dano é dobrada. Pré- Requisito: Nível 5.",
+        "effects": [
+          {
+            "type": "ignorarDor"
+          }
+        ]
       },
       {
         "name": "Ataque Extra",
@@ -2022,7 +2241,23 @@
       {
         "name": "Aptidões de Luta",
         "prereq": "",
-        "desc": "Você aprimora suas aptidões de energia necessárias para a luta. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia ou Controle e Leitura em 1. Você pode pegar esta habilidade duas vezes, uma para cada aptidão. Pré- Requisito: Nível 8."
+        "desc": "Você aprimora suas aptidões de energia necessárias para a luta. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia ou Controle e Leitura em 1. Você pode pegar esta habilidade duas vezes, uma para cada aptidão. Pré- Requisito: Nível 8.",
+        "effects": [
+          {
+            "type": "aptitudeLevel",
+            "target": "$choice",
+            "value": 1
+          }
+        ],
+        "auto": {
+          "repeatable": true,
+          "choiceType": "choiceList",
+          "choiceLabel": "Aptidão (+1 Nível)",
+          "choices": [
+            "energia",
+            "controle"
+          ]
+        }
       },
       {
         "name": "Brutalidade Aprimorada",
@@ -2163,7 +2398,13 @@
       {
         "name": "Erguer Guarda",
         "prereq": "",
-        "desc": "Com conhecimentos defensivos, você pode, como uma ação comum, erguer a sua guarda. Enquanto estiver com a guarda erguida, você recebe Redução de Dano igual ao seu bônus de luta + metade do seu nível de especialista em combate, mas não pode atacar. Você pode cancelar a guarda como uma ação livre no seu próximo turno."
+        "desc": "Com conhecimentos defensivos, você pode, como uma ação comum, erguer a sua guarda. Enquanto estiver com a guarda erguida, você recebe Redução de Dano igual ao seu bônus de luta + metade do seu nível de especialista em combate, mas não pode atacar. Você pode cancelar a guarda como uma ação livre no seu próximo turno.",
+        "effects": [
+          {
+            "type": "erguerGuarda"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Escudeiro Agressivo",
@@ -2316,7 +2557,22 @@
       {
         "name": "Espírito de Luta",
         "prereq": "",
-        "desc": "Você pode gastar 1 ponto de energia amaldiçoada para, como uma ação livre, receber +2 de luta ou pontaria até o fim do combate. Você também ganha uma quantidade de pontos de vida temporários igual ao seu nível de personagem, ao usar essa habilidade. Pré- Requisito: Nível 4."
+        "desc": "Você pode gastar 1 ponto de energia amaldiçoada para, como uma ação livre, receber +2 de luta ou pontaria até o fim do combate. Você também ganha uma quantidade de pontos de vida temporários igual ao seu nível de personagem, ao usar essa habilidade. Pré- Requisito: Nível 4.",
+        "effects": [
+          {
+            "type": "espiritoDeLuta",
+            "target": "$choice"
+          }
+        ],
+        "auto": {
+          "choiceType": "choiceList",
+          "choiceLabel": "Perícia (+2 ao ativar, +5 com Espírito Incansável)",
+          "choices": [
+            "Luta",
+            "Pontaria"
+          ]
+        },
+        "defaultInactive": true
       },
       {
         "name": "Grupo Favorito",
@@ -2424,12 +2680,33 @@
       {
         "name": "Preparação Rápida",
         "prereq": "",
-        "desc": "As posturas já estão encravadas em sua mente, sendo algo rápido e imediato. Entrar em uma postura se torna uma ação livre. Caso esteja em uma postura, você recebe +3 em testes de resistência. Pré- Requisitos: Assumir Postura, Nível 6."
+        "desc": "As posturas já estão encravadas em sua mente, sendo algo rápido e imediato. Entrar em uma postura se torna uma ação livre. Caso esteja em uma postura, você recebe +3 em testes de resistência. Pré- Requisitos: Assumir Postura, Nível 6.",
+        "effects": [
+          {
+            "type": "preparacaoRapida"
+          }
+        ]
       },
       {
         "name": "Aptidões de Combate",
         "prereq": "Nível 8",
-        "desc": "Você aprimora suas aptidões de energia necessárias para dominar o combate. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia ou Controle e Leitura em 1. Você pode pegar esta habilidade duas vezes, uma para cada aptidão. Pré-Requisito: Nível 8."
+        "desc": "Você aprimora suas aptidões de energia necessárias para dominar o combate. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia ou Controle e Leitura em 1. Você pode pegar esta habilidade duas vezes, uma para cada aptidão. Pré-Requisito: Nível 8.",
+        "effects": [
+          {
+            "type": "aptitudeLevel",
+            "target": "$choice",
+            "value": 1
+          }
+        ],
+        "auto": {
+          "repeatable": true,
+          "choiceType": "choiceList",
+          "choiceLabel": "Aptidão (+1 Nível)",
+          "choices": [
+            "energia",
+            "controle"
+          ]
+        }
       },
       {
         "name": "Artes do Combate – Técnicas da Força",
@@ -2541,7 +2818,8 @@
             "target": "ca",
             "value": -4
           }
-        ]
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Postura da Lua",
@@ -2557,7 +2835,8 @@
             "type": "allHitBonus",
             "value": -4
           }
-        ]
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Postura da Terra",
@@ -2568,27 +2847,32 @@
             "type": "skillAddMaestria",
             "target": "Fortitude"
           }
-        ]
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Postura do Dragão",
         "prereq": "Assumir Postura",
-        "desc": "Sempre que realizar um ataque, toda criatura dentro de 1,5m do alvo faz TR de Fortitude ou recebe metade do dano que o alvo recebeu."
+        "desc": "Sempre que realizar um ataque, toda criatura dentro de 1,5m do alvo faz TR de Fortitude ou recebe metade do dano que o alvo recebeu.",
+        "defaultInactive": true
       },
       {
         "name": "Postura da Fortuna",
         "prereq": "Assumir Postura",
-        "desc": "Sempre que rodar um d20 e o resultado for igual ou menor ao seu bônus de maestria, pode rolar novamente e ficar com o maior resultado."
+        "desc": "Sempre que rodar um d20 e o resultado for igual ou menor ao seu bônus de maestria, pode rolar novamente e ficar com o maior resultado.",
+        "defaultInactive": true
       },
       {
         "name": "Postura da Devastação",
         "prereq": "Assumir Postura, Nível 6",
-        "desc": "Para cada golpe acertado contra o mesmo alvo, recebe +1 no acerto e ignora 2 de RD. Trocar de alvo zera o acúmulo."
+        "desc": "Para cada golpe acertado contra o mesmo alvo, recebe +1 no acerto e ignora 2 de RD. Trocar de alvo zera o acúmulo.",
+        "defaultInactive": true
       },
       {
         "name": "Postura da Tempestade",
         "prereq": "Assumir Postura, Nível 10",
-        "desc": "Ao acertar um ataque, alvo faz TR Fortitude ou cai (Caído). Em alvo já caído, repetir falha deixa Imóvel até o começo do seu turno."
+        "desc": "Ao acertar um ataque, alvo faz TR Fortitude ou cai (Caído). Em alvo já caído, repetir falha deixa Imóvel até o começo do seu turno.",
+        "defaultInactive": true
       },
       {
         "name": "Postura do Céu",
@@ -2599,7 +2883,8 @@
             "type": "allSkills",
             "value": 2
           }
-        ]
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Artes do Combate: Avanço Bumerangue",
@@ -2686,7 +2971,24 @@
       {
         "name": "Energia Focalizada",
         "prereq": "",
-        "desc": "Você foca a sua energia em algum aspecto do seu corpo, assim potencializando alguma resistência sua. Você escolhe uma perícia de Teste de Resistência (Fortitude, Reflexos, Astúcia e Vontade) para ter o seu modificador de Sabedoria ou Inteligência somado a rolagens dela."
+        "desc": "Você foca a sua energia em algum aspecto do seu corpo, assim potencializando alguma resistência sua. Você escolhe uma perícia de Teste de Resistência (Fortitude, Reflexos, Astúcia e Vontade) para ter o seu modificador de Sabedoria ou Inteligência somado a rolagens dela.",
+        "effects": [
+          {
+            "type": "skillAddAttrMod",
+            "target": "$choice1",
+            "attr": "$choice2"
+          }
+        ],
+        "auto": {
+          "choiceType": "trAndIntSab",
+          "choiceLabel": "TR + Atributo (INT ou SAB)",
+          "choices": [
+            "Fortitude",
+            "Reflexos",
+            "Astúcia",
+            "Vontade"
+          ]
+        }
       },
       {
         "name": "Energia Inacabável",
@@ -2708,7 +3010,12 @@
       {
         "name": "Habilidades Refinadas",
         "prereq": "",
-        "desc": "Suas habilidades como um todo são refinadas pelo seu controle de energia, sendo mais difícil resistir a elas. Você passa a somar metade do seu bônus de maestria no cálculo de CD das suas habilidades de técnica e amaldiçoadas."
+        "desc": "Suas habilidades como um todo são refinadas pelo seu controle de energia, sendo mais difícil resistir a elas. Você passa a somar metade do seu bônus de maestria no cálculo de CD das suas habilidades de técnica e amaldiçoadas.",
+        "effects": [
+          {
+            "type": "cdAddHalfMaestria"
+          }
+        ]
       },
       {
         "name": "Incapaz de Falhar",
@@ -2728,7 +3035,21 @@
       {
         "name": "Movimentos Imprevisíveis",
         "prereq": "",
-        "desc": "Você aprende a se mover de maneira imprevisível, dificultando tentativas de ataque contra você. Você pode adicionar seu modificador de Inteligência ou de Sabedoria na sua Classe de Armadura, limitado pelo seu nível."
+        "desc": "Você aprende a se mover de maneira imprevisível, dificultando tentativas de ataque contra você. Você pode adicionar seu modificador de Inteligência ou de Sabedoria na sua Classe de Armadura, limitado pelo seu nível.",
+        "effects": [
+          {
+            "type": "caAddAttrLimitedByLevel",
+            "target": "$choice"
+          }
+        ],
+        "auto": {
+          "choiceType": "choiceList",
+          "choiceLabel": "Atributo (+mod na CA, máx Nível de Personagem)",
+          "choices": [
+            "int",
+            "sab"
+          ]
+        }
       },
       {
         "name": "Nova Habilidade",
@@ -2753,7 +3074,21 @@
       {
         "name": "Reação Rápida",
         "prereq": "",
-        "desc": "Você sempre reage rápido quando uma situação de combate começa. Você passa a adicionar seu modificador de Inteligência ou Sabedoria no seu bônus de iniciativa."
+        "desc": "Você sempre reage rápido quando uma situação de combate começa. Você passa a adicionar seu modificador de Inteligência ou Sabedoria no seu bônus de iniciativa.",
+        "effects": [
+          {
+            "type": "iniciativaAddAttrMod",
+            "target": "$choice"
+          }
+        ],
+        "auto": {
+          "choiceType": "choiceList",
+          "choiceLabel": "Atributo (+mod na Iniciativa)",
+          "choices": [
+            "int",
+            "sab"
+          ]
+        }
       },
       {
         "name": "Reforço Amaldiçoado",
@@ -2827,7 +3162,12 @@
       {
         "name": "Combate Amaldiçoado",
         "prereq": "Técnicas de Combate e Nível 6",
-        "desc": "Ampliando no uso de armas corpo-a-corpo, você assume um estilo de combate amaldiçoado que a incorpora no uso da sua energia. Todo ataque feito com uma arma com a qual você recebeu maestria graças a Técnicas de Combate causa dano adicional igual ao seu bônus de maestria. Você pode também pode gastar 2 pontos de energia amaldiçoada para que a arma em sua posse cause dano como se fosse um nível de dano acima durante todo o combate. Pré-Requisito: Técnicas de Combate e Nível 6."
+        "desc": "Ampliando no uso de armas corpo-a-corpo, você assume um estilo de combate amaldiçoado que a incorpora no uso da sua energia. Todo ataque feito com uma arma com a qual você recebeu maestria graças a Técnicas de Combate causa dano adicional igual ao seu bônus de maestria. Você pode também pode gastar 2 pontos de energia amaldiçoada para que a arma em sua posse cause dano como se fosse um nível de dano acima durante todo o combate. Pré-Requisito: Técnicas de Combate e Nível 6.",
+        "effects": [
+          {
+            "type": "combateAmaldicoado"
+          }
+        ]
       },
       {
         "name": "Dominância em Habilidade",
@@ -2837,12 +3177,42 @@
       {
         "name": "Elevar Aptidão",
         "prereq": "",
-        "desc": "Como um mestre em técnicas jujutsu no geral, você eleva seu nível em uma das aptidões. Ao obter esta habilidade, você aumenta um dos seus Níveis de Aptidão em 1. Você pode pegar esta habilidade uma quantidade de vezes igual ao seu bônus de maestria. Pré-Requisitos: Nível 6."
+        "desc": "Como um mestre em técnicas jujutsu no geral, você eleva seu nível em uma das aptidões. Ao obter esta habilidade, você aumenta um dos seus Níveis de Aptidão em 1. Você pode pegar esta habilidade uma quantidade de vezes igual ao seu bônus de maestria. Pré-Requisitos: Nível 6.",
+        "effects": [
+          {
+            "type": "aptitudeLevel",
+            "target": "$choice",
+            "value": 1
+          }
+        ],
+        "auto": {
+          "repeatable": true,
+          "choiceType": "aptitude",
+          "choiceLabel": "Aptidão (+1 Nível)"
+        }
       },
       {
         "name": "Especialização",
         "prereq": "Nível 6",
-        "desc": "Você aprimora seus conhecimentos, tornando-se exímio em certas perícias. Ao obter esta habilidade, você se torna especialista em 3 perícias a sua escolha. Pré-Requisito: Nível 6."
+        "desc": "Você aprimora seus conhecimentos, tornando-se exímio em certas perícias. Ao obter esta habilidade, você se torna especialista em 3 perícias a sua escolha. Pré-Requisito: Nível 6.",
+        "effects": [
+          {
+            "type": "skillGrantEspecialista",
+            "target": "$choice1"
+          },
+          {
+            "type": "skillGrantEspecialista",
+            "target": "$choice2"
+          },
+          {
+            "type": "skillGrantEspecialista",
+            "target": "$choice3"
+          }
+        ],
+        "auto": {
+          "choiceType": "threeSkills",
+          "choiceLabel": "3 Perícias (Especialista)"
+        }
       },
       {
         "name": "Expansão dos Fundamentos",
@@ -3003,7 +3373,12 @@
       {
         "name": "Guarda Viva",
         "prereq": "",
-        "desc": "Suas invocações atuam como uma guarda viva para você. Se você estiver dentro de 3 metros das suas invocações, sua CA aumenta em 2 para cada invocação próxima."
+        "desc": "Suas invocações atuam como uma guarda viva para você. Se você estiver dentro de 3 metros das suas invocações, sua CA aumenta em 2 para cada invocação próxima.",
+        "effects": [
+          {
+            "type": "guardaViva"
+          }
+        ]
       },
       {
         "name": "Invocações Econômicas",
@@ -3013,12 +3388,22 @@
       {
         "name": "Invocações Móveis",
         "prereq": "",
-        "desc": "Suas invocações como um todo se tornam mais móveis, recebendo um aumento de 1,5 metros no movimento. A cada 5 níveis, esse bônus aumenta em 1,5 metros."
+        "desc": "Suas invocações como um todo se tornam mais móveis, recebendo um aumento de 1,5 metros no movimento. A cada 5 níveis, esse bônus aumenta em 1,5 metros.",
+        "effects": [
+          {
+            "type": "shikiGlobalMovScale5"
+          }
+        ]
       },
       {
         "name": "Invocações Resistentes",
         "prereq": "",
-        "desc": "Suas invocações se tornam mais resistentes como um todo. Os pontos de vida de todas suas invocações aumentam em um valor igual ao seu bônus de maestria multiplicado por cinco."
+        "desc": "Suas invocações se tornam mais resistentes como um todo. Os pontos de vida de todas suas invocações aumentam em um valor igual ao seu bônus de maestria multiplicado por cinco.",
+        "effects": [
+          {
+            "type": "shikiGlobalPVMaestria5"
+          }
+        ]
       },
       {
         "name": "Melhoria de Controlador",
@@ -3053,7 +3438,12 @@
       {
         "name": "Rede de Detecção",
         "prereq": "",
-        "desc": "Juntamente das suas invocações, você se atenta e é auxiliado por elas para não perder nenhum detalhe. Para cada invocação dentro de 3 metros de você, você recebe +2 em rolagens de Percepção e seu valor de atenção aumenta em 2."
+        "desc": "Juntamente das suas invocações, você se atenta e é auxiliado por elas para não perder nenhum detalhe. Para cada invocação dentro de 3 metros de você, você recebe +2 em rolagens de Percepção e seu valor de atenção aumenta em 2.",
+        "effects": [
+          {
+            "type": "redeDeteccao"
+          }
+        ]
       },
       {
         "name": "Troca Imediata",
@@ -3068,7 +3458,29 @@
       {
         "name": "Companheiro Amaldiçoado Avançado",
         "prereq": "",
-        "desc": "O seu companheiro amaldiçoado se torna ainda mais avançado, conseguindo se versar em mais uma função, que é a de um aliado. Ao obter essa habilidade, o seu companheiro amaldiçoado se torna também um aliado de um tipo a sua escolha. Ele começa como um aliado iniciante. No nível 6 se torna um veterano e no nível 12 se torna um mestre. Pré- Requisito: Companheiro Amaldiçoado."
+        "desc": "O seu companheiro amaldiçoado se torna ainda mais avançado, conseguindo se versar em mais uma função, que é a de um aliado. Ao obter essa habilidade, o seu companheiro amaldiçoado se torna também um aliado de um tipo a sua escolha. Ele começa como um aliado iniciante. No nível 6 se torna um veterano e no nível 12 se torna um mestre. Pré- Requisito: Companheiro Amaldiçoado.",
+        "effects": [
+          {
+            "type": "grantAlly",
+            "tierScale": "1_6_12",
+            "target": "$choice"
+          }
+        ],
+        "auto": {
+          "choiceType": "allyType",
+          "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–11, Mestre 12+)",
+          "choices": [
+            "Analista",
+            "Assassino",
+            "Auxiliar",
+            "Combatente",
+            "Disparador",
+            "Elementalista",
+            "Especialista",
+            "Médico",
+            "Protetor"
+          ]
+        }
       },
       {
         "name": "Invocação Às",
@@ -3128,7 +3540,24 @@
       {
         "name": "Aptidões de Controle",
         "prereq": "",
-        "desc": "Você aprimora suas aptidões de energia necessárias para ser um mestre controlador. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia, Controle e Leitura ou Barreira em 1. Você pode pegar esta habilidade três vezes, uma para cada aptidão. Pré- Requisito: Nível 8."
+        "desc": "Você aprimora suas aptidões de energia necessárias para ser um mestre controlador. Ao obter esta habilidade, você pode aumentar o seu nível de aptidão em Energia, Controle e Leitura ou Barreira em 1. Você pode pegar esta habilidade três vezes, uma para cada aptidão. Pré- Requisito: Nível 8.",
+        "effects": [
+          {
+            "type": "aptitudeLevel",
+            "target": "$choice",
+            "value": 1
+          }
+        ],
+        "auto": {
+          "repeatable": true,
+          "choiceType": "choiceList",
+          "choiceLabel": "Aptidão (+1 Nível)",
+          "choices": [
+            "energia",
+            "controle",
+            "barreira"
+          ]
+        }
       },
       {
         "name": "Golpes Ágeis",
@@ -3148,7 +3577,13 @@
       {
         "name": "Crítico Aprimorado",
         "prereq": "",
-        "desc": "Um 19 se torna crítico também para suas invocações, tanto em ataques quanto testes de perícia. Os efeitos de Brutalidade são modificados para: diminuir a classe de armadura em um valor igual ao dobro do seu bônus de maestria ou diminuir o movimento para zero. Pré- Requisito: Crítico Brutal e Nível 10."
+        "desc": "Um 19 se torna crítico também para suas invocações, tanto em ataques quanto testes de perícia. Os efeitos de Brutalidade são modificados para: diminuir a classe de armadura em um valor igual ao dobro do seu bônus de maestria ou diminuir o movimento para zero. Pré- Requisito: Crítico Brutal e Nível 10.",
+        "effects": [
+          {
+            "type": "shikiGlobalCrit",
+            "value": 1
+          }
+        ]
       },
       {
         "name": "Mestre do Controle",
@@ -3230,7 +3665,26 @@
       {
         "name": "Expandir Repertório",
         "prereq": "",
-        "desc": "Estudando para se tornar mais versátil, você consegue dominar outros campos de estudos. Você obtém maestria em uma quantidade de perícias igual ao seu bônus de maestria. Você recebe também um bônus de +2 em uma perícia qualquer, exceto Luta e Pontaria."
+        "desc": "Estudando para se tornar mais versátil, você consegue dominar outros campos de estudos. Você obtém maestria em uma quantidade de perícias igual ao seu bônus de maestria. Você recebe também um bônus de +2 em uma perícia qualquer, exceto Luta e Pontaria.",
+        "effects": [
+          {
+            "type": "skillGrantMaestria",
+            "target": "$choice1"
+          },
+          {
+            "type": "skillGrantMaestria",
+            "target": "$choice2"
+          },
+          {
+            "type": "skillBonus",
+            "target": "$choice3",
+            "value": 2
+          }
+        ],
+        "auto": {
+          "choiceType": "threeSkills",
+          "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (+2)"
+        }
       },
       {
         "name": "Físico Controlado",
@@ -3296,7 +3750,13 @@
       {
         "name": "Otimização de Espaço",
         "prereq": "",
-        "desc": "Você organiza melhor o seu inventário e o seu espaço. Você recebe espaços de item adicionais no seu inventário, em um valor igual ao seu bônus de maestria."
+        "desc": "Você organiza melhor o seu inventário e o seu espaço. Você recebe espaços de item adicionais no seu inventário, em um valor igual ao seu bônus de maestria.",
+        "effects": [
+          {
+            "type": "addMaestriaDerived",
+            "target": "espacosMax"
+          }
+        ]
       },
       {
         "name": "Posicionamento Estratégico",
@@ -3456,7 +3916,13 @@
       {
         "name": "Ataque Inconsequente",
         "prereq": "",
-        "desc": "Você pode escolher abandonar suas defesas para focar na ofensiva. Uma vez por rodada, ao realizar um ataque, você pode decidir atacar inconsequentemente: o ataque inconsequente é feito com vantagem e causa +5 de dano. Porém, você recebe em troca uma penalidade de -5 na sua CA, até o começo do seu próximo turno."
+        "desc": "Você pode escolher abandonar suas defesas para focar na ofensiva. Uma vez por rodada, ao realizar um ataque, você pode decidir atacar inconsequentemente: o ataque inconsequente é feito com vantagem e causa +5 de dano. Porém, você recebe em troca uma penalidade de -5 na sua CA, até o começo do seu próximo turno.",
+        "effects": [
+          {
+            "type": "ataqueInconsequente"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Camuflagem Aprimorada",
@@ -3476,7 +3942,13 @@
       {
         "name": "Foco no Inimigo",
         "prereq": "",
-        "desc": "Ao iniciar um combate, você pode gastar 2 pontos de vigor e escolher um inimigo para ser seu foco. Ao atacar o inimigo que é seu foco você recebe um bônus de +3 para acertar e causa 1d6 de dano a mais, que aumenta em 1d6 no nível 7 e 15, além de receber +2 em testes realizados contra o inimigo. Ao matar o inimigo em que você possui foco, você pode usar sua reação para passar o foco para outro inimigo dentro de 9 metros de você. Caso ataque outra criatura que não seja seu foco, a habilidade se encerra."
+        "desc": "Ao iniciar um combate, você pode gastar 2 pontos de vigor e escolher um inimigo para ser seu foco. Ao atacar o inimigo que é seu foco você recebe um bônus de +3 para acertar e causa 1d6 de dano a mais, que aumenta em 1d6 no nível 7 e 15, além de receber +2 em testes realizados contra o inimigo. Ao matar o inimigo em que você possui foco, você pode usar sua reação para passar o foco para outro inimigo dentro de 9 metros de você. Caso ataque outra criatura que não seja seu foco, a habilidade se encerra.",
+        "effects": [
+          {
+            "type": "focoNoInimigo"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Golpes Desequilibrantes",
@@ -3491,7 +3963,27 @@
       {
         "name": "Maldição Companheira",
         "prereq": "",
-        "desc": "Você recebe uma pequena maldição para servir como sua companheira. Ela conta como um aliado iniciante entre assassino, combatente, disparador, elementalista, médico e protetor. No nível 6, passa a contar como um aliado veterano, e no nível 11 como um aliado mestre."
+        "desc": "Você recebe uma pequena maldição para servir como sua companheira. Ela conta como um aliado iniciante entre assassino, combatente, disparador, elementalista, médico e protetor. No nível 6, passa a contar como um aliado veterano, e no nível 11 como um aliado mestre.",
+        "effects": [
+          {
+            "type": "grantAlly",
+            "tierScale": "1_6_11",
+            "restricted": true,
+            "target": "$choice"
+          }
+        ],
+        "auto": {
+          "choiceType": "allyType",
+          "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–10, Mestre 11+)",
+          "choices": [
+            "Assassino",
+            "Combatente",
+            "Disparador",
+            "Elementalista",
+            "Médico",
+            "Protetor"
+          ]
+        }
       },
       {
         "name": "Manejo Superior",
@@ -3522,7 +4014,12 @@
       {
         "name": "Punhos Destruidores",
         "prereq": "",
-        "desc": "Você aperfeiçoa seus punhos para serem destruidores e impactantes, melhorando seus golpes desarmados. O dano do seu ataque desarmado se torna 1d6. No nível 6, se torna 1d8, no nível 10 se torna 1d10, no nível 14 se torna 2d6 e no nível 17 se torna 2d8. Por não ter energia, esses golpes desarmados não podem exorcizar maldições."
+        "desc": "Você aperfeiçoa seus punhos para serem destruidores e impactantes, melhorando seus golpes desarmados. O dano do seu ataque desarmado se torna 1d6. No nível 6, se torna 1d8, no nível 10 se torna 1d10, no nível 14 se torna 2d6 e no nível 17 se torna 2d8. Por não ter energia, esses golpes desarmados não podem exorcizar maldições.",
+        "effects": [
+          {
+            "type": "punhosDestruidores"
+          }
+        ]
       },
       {
         "name": "Roubo de Habilidade",
@@ -3532,7 +4029,13 @@
       {
         "name": "Surto de Adrenalina",
         "prereq": "",
-        "desc": "Como uma ação livre, você pode gastar 3 pontos de vigor para entrar em um estado onde seu corpo está no limite. Enquanto em um surto de adrenalina, você recebe os seguintes benefícios: você recebe redução de dano a todos os tipos de dano igual ao seu nível de personagem, você recebe um bônus igual ao seu bônus de maestria em testes de resistência de fortitude e reflexos, e você recebe um bônus em percepção igual a metade do seu nível de personagem. Ao sair de um surto de adrenalina, você recebe 1 ponto de exaustão. Um surto dura uma rodada, e você pode gastar 1 ponto de vigor adicional para cada rodada após a primeira que deseje o manter ativo."
+        "desc": "Como uma ação livre, você pode gastar 3 pontos de vigor para entrar em um estado onde seu corpo está no limite. Enquanto em um surto de adrenalina, você recebe os seguintes benefícios: você recebe redução de dano a todos os tipos de dano igual ao seu nível de personagem, você recebe um bônus igual ao seu bônus de maestria em testes de resistência de fortitude e reflexos, e você recebe um bônus em percepção igual a metade do seu nível de personagem. Ao sair de um surto de adrenalina, você recebe 1 ponto de exaustão. Um surto dura uma rodada, e você pode gastar 1 ponto de vigor adicional para cada rodada após a primeira que deseje o manter ativo.",
+        "effects": [
+          {
+            "type": "surtoAdrenalina"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Valorizar Invocação",
@@ -3584,7 +4087,13 @@
       {
         "name": "Caçador de Feiticeiros",
         "prereq": "Nível 4",
-        "desc": "Sua especialização é conseguir lidar com feiticeiros, preparando-se para os caçar, tanto resistindo melhor quanto destruindo melhor. No começo de uma cena você pode gastar 2 pontos de vigor para receber 2 de RD, +1 em testes de resistência e ataques, além de causar +1d6 de dano contra todos os feiticeiros presentes na cena. A cada 4 níveis você pode gastar mais 2 pontos para aumentar os bônus; +2 de RD, +1 de bônus e +1d6 de dano para cada 2 pontos adicionais. Pré-Requisito: Nível 4."
+        "desc": "Sua especialização é conseguir lidar com feiticeiros, preparando-se para os caçar, tanto resistindo melhor quanto destruindo melhor. No começo de uma cena você pode gastar 2 pontos de vigor para receber 2 de RD, +1 em testes de resistência e ataques, além de causar +1d6 de dano contra todos os feiticeiros presentes na cena. A cada 4 níveis você pode gastar mais 2 pontos para aumentar os bônus; +2 de RD, +1 de bônus e +1d6 de dano para cada 2 pontos adicionais. Pré-Requisito: Nível 4.",
+        "effects": [
+          {
+            "type": "cacadorFeiticeiros"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Desenvolver Ideias",
@@ -3620,7 +4129,27 @@
       {
         "name": "Força Imparável",
         "prereq": "Nível 6",
-        "desc": "Sempre que você fizer um teste de resistência de Reflexos e seu resultado for menor que o valor do seu atributo você pode gastar 2 pontos de vigor para usar esse valor no lugar e, você também recebe maestria em uma perícia de teste de resistência e se torna especialista em outra a sua escolha. Você não pode ser incapacitado. Pré-Requisito: Nível 6."
+        "desc": "Sempre que você fizer um teste de resistência de Reflexos e seu resultado for menor que o valor do seu atributo você pode gastar 2 pontos de vigor para usar esse valor no lugar e, você também recebe maestria em uma perícia de teste de resistência e se torna especialista em outra a sua escolha. Você não pode ser incapacitado. Pré-Requisito: Nível 6.",
+        "effects": [
+          {
+            "type": "skillGrantMaestria",
+            "target": "$choice1"
+          },
+          {
+            "type": "skillGrantEspecialista",
+            "target": "$choice2"
+          }
+        ],
+        "auto": {
+          "choiceType": "twoTRSkills",
+          "choiceLabel": "1 TR (Maestria) + 1 TR (Especialista)",
+          "choices": [
+            "Fortitude",
+            "Reflexos",
+            "Astúcia",
+            "Vontade"
+          ]
+        }
       },
       {
         "name": "Reação Rápida",
@@ -3666,7 +4195,13 @@
       {
         "name": "Adrenalina Absoluta",
         "prereq": "Nível 12",
-        "desc": "Enquanto está em um surto de adrenalina, você se torna absoluto, extraindo ao máximo o seu potencial. Ao iniciar um surto de adrenalina, você pode escolher pagar 6 pontos para ativar e 3 por rodada para manter e, caso o faça, você recebe os seguintes benefícios: enquanto estiver em um surto de adrenalina, o seu ataque extra passa a custar 1 ponto de vigor e pode ser usado uma vez adicional por rodada; você recebe +3 metros de movimento e a sua CA aumenta em 2, mas a sua RD do surto de adrenalina é reduzida à metade do seu nível. Pré-Requisito: Nível 12."
+        "desc": "Enquanto está em um surto de adrenalina, você se torna absoluto, extraindo ao máximo o seu potencial. Ao iniciar um surto de adrenalina, você pode escolher pagar 6 pontos para ativar e 3 por rodada para manter e, caso o faça, você recebe os seguintes benefícios: enquanto estiver em um surto de adrenalina, o seu ataque extra passa a custar 1 ponto de vigor e pode ser usado uma vez adicional por rodada; você recebe +3 metros de movimento e a sua CA aumenta em 2, mas a sua RD do surto de adrenalina é reduzida à metade do seu nível. Pré-Requisito: Nível 12.",
+        "effects": [
+          {
+            "type": "adrenalinaAbsoluta"
+          }
+        ],
+        "defaultInactive": true
       },
       {
         "name": "Ápice Corporal Humano",
@@ -4630,8 +5165,7 @@
       "desc": "RD contra danos físicos igual ao Bônus de Maestria; no nível 10 imunidade a 1 dano físico.",
       "effects": [
         {
-          "type": "note",
-          "value": "RD Física = Maestria"
+          "type": "rdFisicaMaestria"
         }
       ]
     },
@@ -4774,7 +5308,22 @@
     {
       "name": "Mente Afiada",
       "desc": "Maestria em 3 perícias adicionais, Especialista em 1 perícia e +1d4 em testes/TR de Inteligência.",
-      "effects": []
+      "choiceType": "threeSkills",
+      "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (Especialista)",
+      "effects": [
+        {
+          "type": "skillGrantMaestria",
+          "target": "$choice1"
+        },
+        {
+          "type": "skillGrantMaestria",
+          "target": "$choice2"
+        },
+        {
+          "type": "skillGrantEspecialista",
+          "target": "$choice3"
+        }
+      ]
     },
     {
       "name": "Percepção Aguçada",
@@ -4799,7 +5348,20 @@
     {
       "name": "Semblante Cativante",
       "desc": "Rolagens de Carisma abaixo de 9 no dado viram 10; Especialista em 1 perícia de CAR; +1d4 em perícias de Carisma.",
-      "effects": []
+      "choiceType": "choiceList",
+      "choiceLabel": "Perícia de CAR (Especialista)",
+      "choices": [
+        "Persuasão",
+        "Enganação",
+        "Intimidação",
+        "Performance"
+      ],
+      "effects": [
+        {
+          "type": "skillGrantEspecialista",
+          "target": "$choice"
+        }
+      ]
     },
     {
       "name": "Vigor Infindável",

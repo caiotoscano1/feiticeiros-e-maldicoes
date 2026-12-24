@@ -158,7 +158,10 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "derived", "target": "movimento", "value": 3}]
     },
     "Alma Inquebrável": {
-        "effects": [{"type": "skillBonus", "target": "Integridade", "value": 5}]
+        "effects": [
+            {"type": "skillBonus", "target": "Integridade", "value": 5},
+            {"type": "soulRDHalfLevel"}
+        ]
     },
     "Robustez Aprimorada": {
         "effects": [{"type": "pvPerLevel", "value": 2}]
@@ -170,7 +173,10 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "skillDoubleMaestria", "target": "Furtividade"}]
     },
     "Segredos do Artesão da Alma": {
-        "effects": [{"type": "skillDoubleMaestria", "target": "Integridade"}]
+        "effects": [
+            {"type": "skillDoubleMaestria", "target": "Integridade"},
+            {"type": "soulRD", "value": 5}
+        ]
     },
     "Aptidão Desenvolvida": {
         "repeatable": True,
@@ -182,13 +188,16 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "maxTechSkillsHalfMaestria", "value": 1}]
     },
     "Ideias Originais": {
-        "effects": [{"type": "note", "value": "+1 hab. técnica (sem contar no máx; +1 no nív 10)"}]
+        "effects": [{"type": "freeTechSkillsLevel10", "low": 1, "high": 2}]
     },
     "Conhecimentos Sigilosos": {
         "effects": [{"type": "clanSkillsUpgrade"}]
     },
     "Manual de Técnica": {
-        "effects": [{"type": "maxTechSkills", "value": 2}]
+        "effects": [
+            {"type": "maxTechSkills", "value": 2},
+            {"type": "freeTechSkills", "value": 1}
+        ]
     },
     "Quebra de Limites": {
         "choiceType": "twoAttributes",
@@ -219,6 +228,32 @@ TALENT_AUTOMATION = {
     },
     "Noção e Preparação": {
         "effects": [{"type": "note", "value": "+2 TR contra aptidões (+1 nos nív 9, 14, 19)"}]
+    },
+    "Feiticeiro Companheiro": {
+        "repeatable": True,
+        "choiceType": "allyType",
+        "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–10, Mestre 11+)",
+        "choices": ["Analista", "Assassino", "Auxiliar", "Combatente", "Disparador", "Elementalista", "Especialista", "Médico", "Protetor"],
+        "effects": [{"type": "grantAlly", "tierScale": "1_6_11", "target": "$choice"}]
+    },
+    "Técnicas Defensivas de Escudo": {
+        "effects": [{"type": "shieldDefensiveTech"}]
+    },
+    "Núcleos Especializados": {
+        "choiceType": "threeSkills",
+        "choiceLabel": "3 Perícias dos Núcleos (2× Maestria cada)",
+        "effects": [
+            {"type": "skillDoubleMaestria", "target": "$choice1"},
+            {"type": "skillDoubleMaestria", "target": "$choice2"},
+            {"type": "skillDoubleMaestria", "target": "$choice3"}
+        ]
+    },
+    "Familiaridade com Técnica": {
+        "effects": [{"type": "familiaridadeTecnica"}]
+    },
+    "Estudo Amaldiçoado": {
+        "repeatable": True,
+        "effects": [{"type": "note", "value": "+1 Aptidão Amaldiçoada"}]
     }
 }
 
@@ -273,10 +308,64 @@ for a in aptitudes:
     if m:
         a["prereq"] = m.group(1).strip()
 
+_ELEMENTS = ["Ácido", "Chocante", "Congelante", "Força", "Necrótico", "Psíquico", "Queimante", "Radiante", "Venenoso"]
 APTITUDE_AUTO = {
-    "Aura Controlada": {"effects": [{"type": "skillBonus", "target": "Furtividade", "value": 3}]},
-    "Aura Reforçada": {"effects": [{"type": "note", "value": "RD Física = 2 × Aptidão em Energia"}]},
-    "Raio Negro": {"effects": [{"type": "aptitudeLevel", "target": "energia", "value": 1}, {"type": "addLevelDerived", "target": "peMax"}]},
+    "Aura Elemental": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Elemento da Aura Elemental",
+        "choices": _ELEMENTS,
+        "effects": [{"type": "auraElemental", "target": "$choice"}]
+    },
+    "Aura Elemental Aprimorada": {
+        "effects": [{"type": "auraElementalAprimorada"}]
+    },
+    "Aura Maciça": {
+        "effects": [{"type": "caAddOnePlusApt", "target": "energia"}]
+    },
+    "Aura Controlada": {
+        "effects": [{"type": "skillBonus", "target": "Furtividade", "value": 3}]
+    },
+    "Aura Reforçada": {
+        "effects": [{"type": "rdFisicaTwiceApt", "target": "energia"}]
+    },
+    "Aura Excessiva": {
+        "defaultInactive": True,
+        "effects": [{"type": "auraExcessiva"}]
+    },
+    "Aura Movediça": {
+        "effects": [{"type": "rdRangedTwiceApt", "target": "energia"}]
+    },
+    "Aura Impenetrável": {
+        "defaultInactive": True,
+        "effects": [{"type": "resistPhysical"}]
+    },
+    "Casulo de Energia": {
+        "defaultInactive": True,
+        "effects": [{"type": "immunePhysical"}]
+    },
+    "Afinidade Ampliada": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Elemento da Afinidade (+1 + Apt. Energia no dano)",
+        "choices": _ELEMENTS,
+        "effects": [{"type": "afinidadeAmpliada", "target": "$choice"}]
+    },
+    "Absorção Elemental": {
+        "defaultInactive": True,
+        "effects": [{"type": "absorcaoElemental"}]
+    },
+    "Leitura Rápida de Energia": {
+        "effects": [{"type": "caAddApt", "target": "controle"}]
+    },
+    "Raio Negro": {
+        "effects": [
+            {"type": "aptitudeLevel", "target": "energia", "value": 1},
+            {"type": "addLevelDerived", "target": "peMax"}
+        ]
+    },
+    "Abençoado pelas Faíscas Negras": {
+        "defaultInactive": True,
+        "effects": [{"type": "allHitBonus", "value": 3}]
+    },
 }
 for a in aptitudes:
     if a["name"] in APTITUDE_AUTO:
@@ -448,12 +537,70 @@ SPEC_AUTO = {
         {"type": "attr", "target": "$choice1", "value": 4, "capIncrease": 4},
         {"type": "attr", "target": "$choice2", "value": 4, "capIncrease": 4},
     ],
+    # v2.5 Sweep additions — Lutador
+    "Aptidões de Luta": [{"type": "aptitudeLevel", "target": "$choice", "value": 1}],
+    "Finta Melhorada": [{"type": "skillReplaceAttrIfHigher", "target": "Enganação", "attr": "des"}],
+    "Ignorar Dor": [{"type": "ignorarDor"}],
+    "Fluxo": [{"type": "fluxoEmpolgacao"}],
+    "Brutalidade": [{"type": "estadoBrutalidade"}],
+    # Especialista em Combate
+    "Aptidões de Combate": [{"type": "aptitudeLevel", "target": "$choice", "value": 1}],
+    "Espírito de Luta": [{"type": "espiritoDeLuta", "target": "$choice"}],
+    "Erguer Guarda": [{"type": "erguerGuarda"}],
+    "Preparação Rápida": [{"type": "preparacaoRapida"}],
+    # Especialista em Técnica
+    "Movimentos Imprevisíveis": [{"type": "caAddAttrLimitedByLevel", "target": "$choice"}],
+    ("Especialista em Técnica", "Reação Rápida"): [{"type": "iniciativaAddAttrMod", "target": "$choice"}],
+    "Habilidades Refinadas": [{"type": "cdAddHalfMaestria"}],
+    "Energia Focalizada": [{"type": "skillAddAttrMod", "target": "$choice1", "attr": "$choice2"}],
+    "Elevar Aptidão": [{"type": "aptitudeLevel", "target": "$choice", "value": 1}],
+    "Especialização": [
+        {"type": "skillGrantEspecialista", "target": "$choice1"},
+        {"type": "skillGrantEspecialista", "target": "$choice2"},
+        {"type": "skillGrantEspecialista", "target": "$choice3"},
+    ],
+    "Combate Amaldiçoado": [{"type": "combateAmaldicoado"}],
+    # Controlador
+    "Companheiro Amaldiçoado Avançado": [{"type": "grantAlly", "tierScale": "1_6_12", "target": "$choice"}],
+    "Aptidões de Controle": [{"type": "aptitudeLevel", "target": "$choice", "value": 1}],
+    "Invocações Resistentes": [{"type": "shikiGlobalPVMaestria5"}],
+    "Invocações Móveis": [{"type": "shikiGlobalMovScale5"}],
+    "Crítico Aprimorado": [{"type": "shikiGlobalCrit", "value": 1}],
+    "Guarda Viva": [{"type": "guardaViva"}],
+    "Rede de Detecção": [{"type": "redeDeteccao"}],
+    # Suporte
+    "Otimização de Espaço": [{"type": "addMaestriaDerived", "target": "espacosMax"}],
+    "Expandir Repertório": [
+        {"type": "skillGrantMaestria", "target": "$choice1"},
+        {"type": "skillGrantMaestria", "target": "$choice2"},
+        {"type": "skillBonus", "target": "$choice3", "value": 2},
+    ],
+    # Restringido
+    "Maldição Companheira": [{"type": "grantAlly", "tierScale": "1_6_11", "restricted": True, "target": "$choice"}],
+    "Punhos Destruidores": [{"type": "punhosDestruidores"}],
+    "Força Imparável": [
+        {"type": "skillGrantMaestria", "target": "$choice1"},
+        {"type": "skillGrantEspecialista", "target": "$choice2"},
+    ],
+    "Surto de Adrenalina": [{"type": "surtoAdrenalina"}],
+    "Adrenalina Absoluta": [{"type": "adrenalinaAbsoluta"}],
+    "Ataque Inconsequente": [{"type": "ataqueInconsequente"}],
+    "Foco no Inimigo": [{"type": "focoNoInimigo"}],
+    "Caçador de Feiticeiros": [{"type": "cacadorFeiticeiros"}],
 }
 _WEAPON_PROP_CHOICES = [
     "Adaptada", "Amplificadora", "Balanceada", "Canalizadora", "Catalisadora",
     "Certeira", "Destruidora", "Discreta", "Fidedigna", "Imponente",
     "Infalível", "Otimizada", "Potente", "Precisa"
 ]
+_ALLY_TYPES = ["Analista", "Assassino", "Auxiliar", "Combatente", "Disparador", "Elementalista", "Especialista", "Médico", "Protetor"]
+_DEFAULT_INACTIVE_SPECS = {
+    "Postura do Sol", "Postura da Lua", "Postura da Terra", "Postura do Dragão",
+    "Postura da Fortuna", "Postura da Devastação", "Postura da Tempestade", "Postura do Céu",
+    "Brutalidade", "Espírito de Luta", "Erguer Guarda",
+    "Surto de Adrenalina", "Adrenalina Absoluta", "Ataque Inconsequente",
+    "Foco no Inimigo", "Caçador de Feiticeiros"
+}
 SPEC_CHOICE = {
     "Ápice Corporal Humano": {
         "choiceType": "twoPhysicalAttrs",
@@ -489,6 +636,72 @@ SPEC_CHOICE = {
         "choiceType": "choiceList",
         "choiceLabel": "Atributo para substituir CON nos PV (máx +4)",
         "choices": ["car", "sab"],
+    },
+    "Aptidões de Luta": {
+        "repeatable": True,
+        "choiceType": "choiceList",
+        "choiceLabel": "Aptidão (+1 Nível)",
+        "choices": ["energia", "controle"],
+    },
+    "Aptidões de Combate": {
+        "repeatable": True,
+        "choiceType": "choiceList",
+        "choiceLabel": "Aptidão (+1 Nível)",
+        "choices": ["energia", "controle"],
+    },
+    "Espírito de Luta": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Perícia (+2 ao ativar, +5 com Espírito Incansável)",
+        "choices": ["Luta", "Pontaria"],
+    },
+    "Movimentos Imprevisíveis": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Atributo (+mod na CA, máx Nível de Personagem)",
+        "choices": ["int", "sab"],
+    },
+    ("Especialista em Técnica", "Reação Rápida"): {
+        "choiceType": "choiceList",
+        "choiceLabel": "Atributo (+mod na Iniciativa)",
+        "choices": ["int", "sab"],
+    },
+    "Energia Focalizada": {
+        "choiceType": "trAndIntSab",
+        "choiceLabel": "TR + Atributo (INT ou SAB)",
+        "choices": ["Fortitude", "Reflexos", "Astúcia", "Vontade"],
+    },
+    "Elevar Aptidão": {
+        "repeatable": True,
+        "choiceType": "aptitude",
+        "choiceLabel": "Aptidão (+1 Nível)",
+    },
+    "Especialização": {
+        "choiceType": "threeSkills",
+        "choiceLabel": "3 Perícias (Especialista)",
+    },
+    "Companheiro Amaldiçoado Avançado": {
+        "choiceType": "allyType",
+        "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–11, Mestre 12+)",
+        "choices": _ALLY_TYPES,
+    },
+    "Aptidões de Controle": {
+        "repeatable": True,
+        "choiceType": "choiceList",
+        "choiceLabel": "Aptidão (+1 Nível)",
+        "choices": ["energia", "controle", "barreira"],
+    },
+    "Expandir Repertório": {
+        "choiceType": "threeSkills",
+        "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (+2)",
+    },
+    "Maldição Companheira": {
+        "choiceType": "allyType",
+        "choiceLabel": "Tipo de Aliado (Iniciante 1–5, Veterano 6–10, Mestre 11+)",
+        "choices": ["Assassino", "Combatente", "Disparador", "Elementalista", "Médico", "Protetor"],
+    },
+    "Força Imparável": {
+        "choiceType": "twoTRSkills",
+        "choiceLabel": "1 TR (Maestria) + 1 TR (Especialista)",
+        "choices": ["Fortitude", "Reflexos", "Astúcia", "Vontade"],
     },
 }
 
@@ -532,10 +745,16 @@ for _sp, _extra_list in EXTRA_SPEC_ABILITIES.items():
 
 for spec, lst in spec_abilities.items():
     for a in lst:
-        if a["name"] in SPEC_AUTO:
+        if (spec, a["name"]) in SPEC_AUTO:
+            a["effects"] = SPEC_AUTO[(spec, a["name"])]
+        elif a["name"] in SPEC_AUTO:
             a["effects"] = SPEC_AUTO[a["name"]]
-        if a["name"] in SPEC_CHOICE:
+        if (spec, a["name"]) in SPEC_CHOICE:
+            a["auto"] = SPEC_CHOICE[(spec, a["name"])]
+        elif a["name"] in SPEC_CHOICE:
             a["auto"] = SPEC_CHOICE[a["name"]]
+        if a["name"] in _DEFAULT_INACTIVE_SPECS:
+            a["defaultInactive"] = True
 
 # 5. WEAPONS (Simple & Martial from pages 143-144)
 WEAPONS = [
@@ -626,7 +845,7 @@ ANATOMIES = [
     {"name": "Anatomia Incompreensível", "desc": "25% de chance (1 em 1d4) de ignorar dano extra de crítico ou furtivo (50% no nív 10).", "effects": []},
     {"name": "Arma Natural", "desc": "Arma natural FOR ou DES causando 1d6 (1d8 nív 6, 1d10 nív 12, 2d6 nív 18) cortante, impacto ou perfurante.", "effects": []},
     {"name": "Capacidade de Voo", "desc": "Ação livre, 1 PE: 9m de movimento de voo por 1 rodada.", "effects": []},
-    {"name": "Carapaça Mutante", "desc": "RD contra danos físicos igual ao Bônus de Maestria; no nível 10 imunidade a 1 dano físico.", "effects": [{"type": "note", "value": "RD Física = Maestria"}]},
+    {"name": "Carapaça Mutante", "desc": "RD contra danos físicos igual ao Bônus de Maestria; no nível 10 imunidade a 1 dano físico.", "effects": [{"type": "rdFisicaMaestria"}]},
     {"name": "Corpo Especializado", "desc": "Escolha 1 perícia: +2 nela (+1 nos níveis 10 e 20).", "choiceType": "skill", "effects": [{"type": "skillBonusLevel10_20", "target": "$choice", "base": 2}]},
     {"name": "Desenvolvimento Exagerado", "desc": "Conta como 1 categoria de tamanho acima e +1 PV máximo por nível.", "effects": [{"type": "pvPerLevel", "value": 1}]},
     {"name": "Devorador de Energia", "desc": "Ao passar em TR contra técnica/aptidão, ganha 1 PE temp (máx = Maestria/cena).", "effects": []},
@@ -644,10 +863,10 @@ DADIVAS = [
     {"name": "Físico Robusto", "desc": "RD contra todo dano igual a ½ nível de personagem e +1d4 em testes/TR de Constituição.", "effects": [{"type": "addHalfLevelDerived", "target": "rd"}]},
     {"name": "Força Devastadora", "desc": "+1 dado de dano em críticos e +1d4 em perícias usando Força.", "effects": []},
     {"name": "Indulgente a Feitiçaria", "desc": "RD 6 e +1 TR Vontade contra técnicas (nív 10: RD 10; nív 15: RD 12 e +2 em Vontade, Fortitude e Reflexos).", "effects": []},
-    {"name": "Mente Afiada", "desc": "Maestria em 3 perícias adicionais, Especialista em 1 perícia e +1d4 em testes/TR de Inteligência.", "effects": []},
+    {"name": "Mente Afiada", "desc": "Maestria em 3 perícias adicionais, Especialista em 1 perícia e +1d4 em testes/TR de Inteligência.", "choiceType": "threeSkills", "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (Especialista)", "effects": [{"type": "skillGrantMaestria", "target": "$choice1"}, {"type": "skillGrantMaestria", "target": "$choice2"}, {"type": "skillGrantEspecialista", "target": "$choice3"}]},
     {"name": "Percepção Aguçada", "desc": "+⌊Nível/2⌋ na Atenção, +3 em Percepção e +1d4 em testes/TR de Sabedoria.", "effects": [{"type": "addHalfLevelDerived", "target": "atencao"}, {"type": "skillBonus", "target": "Percepção", "value": 3}]},
     {"name": "Reposição Sanguinária", "desc": "Ao morrer um inimigo ferido por você, recupera 3 Pontos de Vigor (máx valor inicial do combate).", "effects": []},
-    {"name": "Semblante Cativante", "desc": "Rolagens de Carisma abaixo de 9 no dado viram 10; Especialista em 1 perícia de CAR; +1d4 em perícias de Carisma.", "effects": []},
+    {"name": "Semblante Cativante", "desc": "Rolagens de Carisma abaixo de 9 no dado viram 10; Especialista em 1 perícia de CAR; +1d4 em perícias de Carisma.", "choiceType": "choiceList", "choiceLabel": "Perícia de CAR (Especialista)", "choices": ["Persuasão", "Enganação", "Intimidação", "Performance"], "effects": [{"type": "skillGrantEspecialista", "target": "$choice"}]},
     {"name": "Vigor Infindável", "desc": "A cada 2 níveis, +1 ponto de vigor máximo adicional e +2 PV máximos adicionais.", "effects": [{"type": "per2LevelsDerived", "target": "vigorBonus", "value": 1}, {"type": "per2LevelsDerived", "target": "pvMax", "value": 2}]},
 ]
 

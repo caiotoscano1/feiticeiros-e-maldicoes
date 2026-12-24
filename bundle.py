@@ -7,22 +7,28 @@ ARTIFACT_DIR = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_re
 ARTIFACT = ARTIFACT_DIR / "feiticeiros_e_maldicoes.html"
 META = ARTIFACT_DIR / "feiticeiros_e_maldicoes.html.metadata.json"
 
-css = (BASE / "styles.css").read_text(encoding="utf-8")
+def compact_text(txt: str) -> str:
+    return "\n".join(line.lstrip(" ") for line in txt.splitlines() if line.strip())
+
+css = compact_text((BASE / "styles.css").read_text(encoding="utf-8"))
 cat_data = json.loads((BASE / "catalog_raw.json").read_text(encoding="utf-8"))
 compact_cat = dict(cat_data)
 compact_cat["techSkills"] = []
 catalog_json = json.dumps(compact_cat, ensure_ascii=False, separators=(",", ":"))
-engine_js = (BASE / "engine.js").read_text(encoding="utf-8")
-app_js = (BASE / "app.js").read_text(encoding="utf-8")
+engine_js = compact_text((BASE / "engine.js").read_text(encoding="utf-8"))
+app_js = compact_text((BASE / "app.js").read_text(encoding="utf-8"))
 
 html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feiticeiros & Maldições v2.0 — Ficha Automática</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23dc2626'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='13' fill='%23fff'%3EFM%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Aplicativo web estilo CRIS com ficha 100% automática para Feiticeiros & Maldições (Livro Básico v2.0 + Enciclopédia Amaldiçoada), com escalamento por nível de personagem vs. especialização, todas as propriedades de uniforme/escudo/arma, bônus de kits, pop-up de detalhes, Expansões de Domínio interativas, Invocações completas, votos livres e importação/exportação JSON." />
+  <title>Feiticeiros & Maldições v2.5 — Ficha Automática</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+JP:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e11d48' stroke='%23ffffff' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='14' fill='%23fff'%3E%E5%91%AA%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Aplicativo web estilo mangá com ficha 100% automática para Feiticeiros & Maldições (Livro Básico v2.0 + Enciclopédia Amaldiçoada): Aliados/Feiticeiros Companheiros, Aura Elemental Aprimorada, Compra por Pontos com trava em 15, Fichas Nível+, Expansões de Domínio interativas, Invocações e todas as propriedades de uniforme/escudo/arma." />
   <style>
 {css}
   </style>
@@ -31,21 +37,27 @@ html = f"""<!DOCTYPE html>
   <header class="topbar">
     <div class="topbar-head">
       <div class="brand" style="cursor:pointer" onclick="goHome()" title="Voltar para a tela inicial">
-        <span class="brand-mark">F&amp;M v2.0</span>
+        <span class="brand-mark">呪 F&amp;M</span>
         <span>Feiticeiros &amp; Maldições</span>
-        <span class="brand-sub">— Ficha Automática</span>
+        <span class="brand-sub">v2.5</span>
       </div>
       <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleMobileMenu()" title="Abrir ações da ficha">☰ Ações</button>
     </div>
     <div class="topbar-actions" id="topbarActions">
       <button onclick="goHome()" title="Tela inicial">Início</button>
       <select id="charSelect" onchange="switchCharacter(this.value)" title="Selecionar ficha"></select>
-      <button class="primary" onclick="openWizard()">+ Nova Ficha</button>
-      <button class="cyan" onclick="openShareModal()">Compartilhar / JSON</button>
-      <button onclick="duplicateCharacter()" title="Duplicar ficha atual">Duplicar</button>
-      <button class="danger" onclick="requestDeleteCharacter()" title="Excluir ficha atual">Excluir</button>
-      <button class="success" onclick="shortRest()" title="Descanso Curto (2–4h): +½ PE">Desc. Curto</button>
-      <button class="success" onclick="longRest()" title="Descanso Longo (8h): PV/PE/Dados de Vida cheios e +½ Integridade">Desc. Longo</button>
+      <button class="primary" onclick="openWizard('lv1')">+ Nova Ficha</button>
+      <button class="gold" onclick="openWizard('lvplus')">⚡ Nível+</button>
+      <div class="sheet-menu-wrap">
+        <button onclick="toggleSheetMenu(event)" title="Ações secundárias da ficha">⚙ Ficha ▾</button>
+        <div class="sheet-menu-pop" id="sheetMenuPop">
+          <button class="cyan small" onclick="openShareModal(); document.getElementById('sheetMenuPop').classList.remove('open')">Compartilhar / JSON</button>
+          <button class="success small" onclick="shortRest(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Descanso Curto (2–4h): +½ PE">Descanso Curto</button>
+          <button class="success small" onclick="longRest(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Descanso Longo (8h): PV/PE/Dados de Vida cheios e +½ Integridade">Descanso Longo</button>
+          <button class="small" onclick="duplicateCharacter(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Duplicar ficha atual">Duplicar Ficha</button>
+          <button class="danger small" onclick="requestDeleteCharacter(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Excluir ficha atual">Excluir Ficha</button>
+        </div>
+      </div>
       <div class="roll-mode-group" title="Modo global de rolagem d20">
         <button class="roll-mode-btn active" data-mode="normal" onclick="setRollMode('normal')">Normal</button>
         <button class="roll-mode-btn adv" data-mode="adv" onclick="setRollMode('adv')">Vant</button>
@@ -108,13 +120,16 @@ window.CATALOG.techSkills = (window.CATALOG.techniques || []).flatMap(function(t
 </html>
 """
 
+html_bytes = len(html.encode("utf-8"))
+assert html_bytes < 1_000_000, f"Bundle exceeded 1 MB limit: {html_bytes} bytes"
+
 (BASE / "index.html").write_text(html, encoding="utf-8")
 ARTIFACT.write_text(html, encoding="utf-8")
 
 META.write_text(json.dumps({
-    "summary": "Aplicativo web estilo CRIS (v2.4) para Feiticeiros & Maldições (Livro Básico v2.0 + Enciclopédia Amaldiçoada completa: 29 técnicas incl. Seis Olhos, Cópia, Ilimitado com Infinito/Seis Olhos e Trem do Puro Amor, 285 habilidades, 56 armas incl. Nuvem Brincalhona/Lança Invertida Celeste/Divisora de Almas/Espada do Carrasco, 303 habilidades de especialização, 19 invocações, 8 kits). Inclui escalamento automático por Nível de Personagem vs. Nível de Especialização, todas as 12 propriedades de uniforme (incl. Propulsor, Marcial e Furtivo), grau de uniforme e propriedades de escudo/arma, bônus automáticos de Kits (Armeiro, Cozinheiro e rolagem de Ofício/CDs), pop-up de detalhes ao clicar em qualquer habilidade/arma/item/kit/invocação, Expansões de Domínio interativas (ativar/encerrar, gasto de PE, buffs automáticos, barreira, confronto e exaustão), aba renomeada para Invocações, Multiclasse, votos livres e importação/exportação JSON.",
+    "summary": "Versão v2.5 com estética Shōnen Mangá (painéis de nanquim, retículas sutis, linhas de ação, kanjis temáticos, menu compacto no topo e capa de volume na tela inicial), sistema completo dos 9 tipos de Aliados/Feiticeiros Companheiros (Feiticeiro Companheiro, Companheiro Amaldiçoado Avançado, Maldição Companheira e manuais), Aura Elemental e Aura Elemental Aprimorada automáticas (incl. Criatura Mística Âmbar), varredura de automações em talentos/aptidões/habilidades/dádivas/invocações, trava rígida de 15 na Compra por Pontos (17 pts) e novo assistente em 2 etapas 'Fichas Nível+' para criar fichas acima do Nível 1.",
     "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "userFacing": True
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-print("Built index.html and artifact:", len(html), "bytes")
+print(f"Built index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB)")

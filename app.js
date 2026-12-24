@@ -137,6 +137,10 @@ function normalizeCharacter(ch) {
     }
   });
   merged.activeConditions = Array.isArray(ch.activeConditions) ? ch.activeConditions : [];
+  merged.allies = Array.isArray(ch.allies) ? ch.allies : [];
+  merged.auraConfig = { active: true, element: '', ...(ch.auraConfig || {}) };
+  merged.empolgacao = clamp(parseInt(ch.empolgacao || 1, 10) || 1, 1, 5);
+  merged.nearbyShikis = clamp(parseInt(ch.nearbyShikis || 0, 10) || 0, 0, 10);
   merged.appearance = { ...base.appearance, ...(ch.appearance || {}) };
   merged.customSkillNames = { ...base.customSkillNames, ...(ch.customSkillNames || {}) };
   merged.skills = ch.skills || {};
@@ -478,28 +482,39 @@ function renderTopbarState() {
 function renderHomeView() {
   const savedHtml = characters.length ? `
     <div class="home-saved-list">
-      <div class="small-text" style="font-weight:800; text-transform:uppercase; margin-bottom:8px;">Suas Fichas Salvas (${characters.length})</div>
-      ${characters.map(ch => `
-        <div class="item-box" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <div>
-            <strong>${esc(ch.name)}</strong>
-            <div class="small-text">Nível ${ch.level} • ${esc(ch.origin)} • ${esc(formatSpecLabel(ch))}</div>
+      <div class="manga-section-tag">記録 • SUAS FICHAS SALVAS (${characters.length})</div>
+      <div class="home-dossier-grid">
+        ${characters.map(ch => `
+          <div class="dossier-card" onclick="openCharacter('${esc(ch.id)}')">
+            <div class="dossier-top">
+              <span class="dossier-grade">${esc(ch.grade || '4º Grau')}</span>
+              <span class="dossier-lv">NÍV ${ch.level}</span>
+            </div>
+            <div class="dossier-name">${esc(ch.name)}</div>
+            <div class="dossier-meta">${esc(ch.origin)} • ${esc(formatSpecLabel(ch))}</div>
+            <div class="dossier-cta">Abrir Ficha →</div>
           </div>
-          <button class="small cyan" onclick="openCharacter('${esc(ch.id)}')">Abrir Ficha</button>
-        </div>
-      `).join('')}
+        `).join('')}
+      </div>
     </div>
   ` : '';
 
   document.getElementById('homeView').innerHTML = `
     <div class="home-screen">
       <div class="home-card">
-        <span class="home-mark">F&amp;M v2.0</span>
-        <h1>Feiticeiros &amp; Maldições</h1>
-        <p>Ficha 100% automática baseada no Livro Básico v2.0 e Enciclopédia Amaldiçoada. Crie um personagem do zero ou importe uma ficha JSON / código compartilhado.</p>
-        <div class="home-actions">
-          <button class="primary" onclick="openWizard()">+ Criar Nova Ficha</button>
-          <button class="cyan" onclick="openImportOnlyScreen()">Importar Ficha</button>
+        <div class="home-kanji-bg" aria-hidden="true">呪術師録</div>
+        <div class="home-cover-body">
+          <div class="home-stamp-row">
+            <span class="home-mark">呪 F&amp;M v2.5</span>
+            <span class="home-chapter-tag">LIVRO BÁSICO v2.0 + ENCICLOPÉDIA</span>
+          </div>
+          <h1>Feiticeiros<br/>&amp; Maldições</h1>
+          <p>Ficha 100% automática com estética de mangá. Escolha criar um feiticeiro no <b>Nível 1</b>, use <b>Fichas Nível+</b> para começar acima do nível 1 com distribuição de atributos dos níveis passados, ou importe um arquivo JSON.</p>
+          <div class="home-actions">
+            <button class="primary home-btn-main" onclick="openWizard('lv1')">+ Nova Ficha (Nív. 1)</button>
+            <button class="gold home-btn-main" onclick="openWizard('lvplus')">⚡ Fichas Nível+</button>
+            <button class="cyan" onclick="openImportOnlyScreen()">Importar Ficha / JSON</button>
+          </div>
         </div>
         ${savedHtml}
       </div>
@@ -753,6 +768,16 @@ function renderHero(c, calc) {
         </div>
       </div>
     ` : '')}
+    ${(calc.rd || calc.rdFisicaExtra || calc.rdRangedExtra || calc.rdAlma || (calc.resistances || []).length) ? `
+      <div class="resist-strip">
+        <span class="small-text" style="font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Defesas &amp; Resistências:</span>
+        ${calc.rd ? `<span class="pill">RD Geral: ${calc.rd}</span>` : ''}
+        ${calc.rdFisicaExtra ? `<span class="pill cyan">RD Física: ${calc.rdFisica}</span>` : ''}
+        ${calc.rdRangedExtra ? `<span class="pill cyan">RD Dist.: ${calc.rdRanged}</span>` : ''}
+        ${calc.rdAlma ? `<span class="pill gold">RD Alma: ${calc.rdAlma}</span>` : ''}
+        ${(calc.resistances || []).map(r => `<span class="pill green">${esc(r)}</span>`).join('')}
+      </div>
+    ` : ''}
   `;
 }
 
@@ -780,20 +805,22 @@ function renderAlerts(calc) {
 
 function renderNavTabs(c, calc) {
   const tabs = [
-    { id: 'combate', label: 'Combate & Atributos' },
-    { id: 'pericias', label: 'Perícias', badge: Object.values(calc.skills).filter(s => s.state !== 'none').length },
-    { id: 'habilidades', label: 'Habilidades & Talentos', badge: (c.talents?.length || 0) + (c.specAbilities?.length || 0) },
-    { id: 'tecnica', label: 'Perfil Amaldiçoado', badge: c.technique?.skills?.length || 0 },
-    { id: 'inventario', label: 'Inventário & Arsenal', badge: `${calc.espacosUsed}/${calc.espacosMax}` },
-    { id: 'shikigamis', label: 'Invocações', badge: c.shikigamis?.length || 0 },
-    { id: 'treinamentos', label: 'Treinamentos' },
-    { id: 'votos', label: 'Votos de Restrição', badge: `${calc.activeVotosCount}`, extraCls: 'votos-tab' },
-    { id: 'historia', label: 'Aparência & História' },
-    { id: 'compendio', label: 'Compêndio do Livro' }
+    { id: 'combate', kanji: '戦闘', label: 'Combate' },
+    { id: 'pericias', kanji: '技能', label: 'Perícias', badge: Object.values(calc.skills).filter(s => s.state !== 'none').length },
+    { id: 'habilidades', kanji: '天与', label: 'Habilidades & Aliados', badge: (c.talents?.length || 0) + (c.specAbilities?.length || 0) },
+    { id: 'tecnica', kanji: '術式', label: 'Perfil Amaldiçoado', badge: c.technique?.skills?.length || 0 },
+    { id: 'inventario', kanji: '呪具', label: 'Arsenal & Itens', badge: `${calc.espacosUsed}/${calc.espacosMax}` },
+    { id: 'shikigamis', kanji: '式神', label: 'Invocações', badge: c.shikigamis?.length || 0 },
+    { id: 'treinamentos', kanji: '修行', label: 'Treinamentos' },
+    { id: 'votos', kanji: '縛り', label: 'Votos', badge: `${calc.activeVotosCount}`, extraCls: 'votos-tab' },
+    { id: 'historia', kanji: '記録', label: 'História' },
+    { id: 'compendio', kanji: '図鑑', label: 'Compêndio' }
   ];
   document.getElementById('pageNav').innerHTML = tabs.map(t =>
     `<button class="nav-tab ${t.extraCls || ''} ${activePage === t.id ? 'active' : ''}" onclick="switchPage('${t.id}')">
-      ${esc(t.label)} ${t.badge !== undefined ? `<span class="badge">${esc(String(t.badge))}</span>` : ''}
+      <span class="tab-kanji" aria-hidden="true">${t.kanji}</span>
+      <span>${esc(t.label)}</span>
+      ${t.badge !== undefined ? `<span class="badge">${esc(String(t.badge))}</span>` : ''}
     </button>`
   ).join('');
 }
@@ -865,7 +892,7 @@ function renderPageCombate(c, calc) {
         <td><button class="small cyan" onclick="rollWeaponAttack(${idx})" title="${esc(tip)}">1d20${fmtSign(r.hitBonus)}</button></td>
         <td>${dmgHtml}</td>
         <td class="num">${r.crit}</td>
-        <td>${esc(w.type || '-')}</td>
+        <td>${esc(r.effectiveType || w.type || '-')}</td>
         <td class="small-text">${esc(w.props || '-')}${cursedPills ? `<div style="margin-top:2px; display:flex; gap:2px; flex-wrap:wrap;">${cursedPills}</div>` : ''}</td>
         <td><button class="small" onclick="openWeaponEditor(${idx})" title="Editar arma / Dano Manual">✏️</button></td>
       </tr>
@@ -885,6 +912,98 @@ function renderPageCombate(c, calc) {
     wb.allHit ? `${fmtSign(wb.allHit)} acerto` : '',
     wb.critBonus ? `Crit ${fmtSign(-wb.critBonus)}` : ''
   ].filter(Boolean);
+
+  // Aura Elemental bar (when owned or Criatura Mística Âmbar)
+  const auraBarHtml = calc.aura?.owned ? `
+    <div class="combat-strip ${calc.aura.active ? 'aura-on' : ''}">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px; flex:1; min-width:0;">
+        <button class="small ${calc.aura.active ? 'success' : ''}" onclick="toggleAuraElemental()">${calc.aura.active ? '⚡ Aura Ativa' : 'Aura Desativada'}</button>
+        <select style="width:auto; min-width:130px; padding:4px 8px;" onchange="setAuraElement(this.value)" title="Elemento da Aura Elemental">
+          ${AURA_ELEMENTS.map(el => `<option value="${esc(el)}" ${calc.aura.element === el ? 'selected' : ''}>${esc(el)}</option>`).join('')}
+        </select>
+        ${calc.aura.aprimorada && calc.aura.active ? `<span class="pill gold">+${esc(calc.aura.bonusDie)} ${esc(calc.aura.element)}</span>` : ''}
+        ${calc.aura.aprimorada && calc.aura.active ? `<span class="pill green">Resist.: ${esc(calc.aura.element)}</span>` : ''}
+        ${calc.aura.absorcaoDice ? `<span class="pill cyan">Absorção: +${esc(calc.aura.absorcaoDice)}</span>` : ''}
+      </div>
+    </div>
+  ` : '';
+
+  // Toggleable combat stances / states owned by the character
+  const stanceRx = /^(Postura\s+|Brutalidade$|Espírito de Luta$|Erguer Guarda$|Surto de Adrenalina$|Adrenalina Absoluta$|Ataque Inconsequente$|Foco no Inimigo$|Caçador de Feiticeiros$)/i;
+  const aptStateRx = /^(Aura Impenetrável|Casulo de Energia|Aura Excessiva|Absorção Elemental|Abençoado pelas Faíscas Negras)$/i;
+  const stanceChips = [];
+  (c.specAbilities || []).forEach((sa, si) => {
+    if (sa && stanceRx.test(sa.name)) {
+      const isOn = sa.active !== false;
+      stanceChips.push(`<span class="cond-chip ${isOn ? 'prop-on' : ''}" onclick="toggleItemActive('specAbility', ${si})" title="${esc(sa.desc || '')}">${isOn ? '✓ ' : ''}${esc(sa.name)}</span>`);
+    }
+  });
+  (c.aptitudes || []).forEach((ap, ai) => {
+    if (ap && aptStateRx.test(ap.name)) {
+      const isOn = ap.active !== false;
+      stanceChips.push(`<span class="cond-chip ${isOn ? 'prop-on' : ''}" onclick="toggleItemActive('aptitude', ${ai})" title="${esc(ap.desc || '')}">${isOn ? '✓ ' : ''}${esc(ap.name)}</span>`);
+    }
+  });
+  const hasLutador = (calc.ownedSpecs || []).includes('Lutador');
+  const hasNearbyShikiAb = (c.specAbilities || []).some(sa => sa && /^(Guarda Viva|Rede de Detecção)$/i.test(sa.name));
+  const empDie = getEmpolgacaoDie(c);
+  const statesBarHtml = (stanceChips.length || hasLutador || hasNearbyShikiAb) ? `
+    <div class="combat-strip">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; flex:1;">
+        ${hasLutador ? `
+          <span class="prop-chip-wrap" style="gap:3px;">
+            <span class="small-text"><b>Empolgação:</b></span>
+            <button class="small" style="padding:2px 6px;" onclick="setEmpolgacao(${(c.empolgacao || 1) - 1})">-</button>
+            <span class="pill crimson">${c.empolgacao || 1}</span>
+            <button class="small" style="padding:2px 6px;" onclick="setEmpolgacao(${(c.empolgacao || 1) + 1})">+</button>
+            ${empDie ? `<button class="small gold" onclick="rollEmpolgacaoDie()">🎲 ${empDie}</button>` : ''}
+          </span>
+        ` : ''}
+        ${hasNearbyShikiAb ? `
+          <span class="prop-chip-wrap" style="gap:3px;">
+            <span class="small-text"><b>Inv. ≤3m:</b></span>
+            <button class="small" style="padding:2px 6px;" onclick="setNearbyShikis(${(c.nearbyShikis || 0) - 1})">-</button>
+            <span class="pill cyan">${c.nearbyShikis || 0}</span>
+            <button class="small" style="padding:2px 6px;" onclick="setNearbyShikis(${(c.nearbyShikis || 0) + 1})">+</button>
+          </span>
+        ` : ''}
+        ${stanceChips.join('')}
+      </div>
+    </div>
+  ` : '';
+
+  // Compact Allies & Companions panel on Combate
+  const alliesCombatHtml = (calc.allies || []).length ? `
+    <div class="card">
+      <div class="card-title">
+        <span>Aliados &amp; Companheiros (${calc.allies.length})</span>
+        <div class="btn-pair">
+          <span class="pill cyan" title="Limite pelo Grau (habilidades ignoram)">Ref. Grau: ${calc.allyGradeLimit}</span>
+          <button class="small" onclick="switchPage('habilidades')">Gerenciar</button>
+        </div>
+      </div>
+      <div class="ally-combat-grid">
+        ${calc.allies.map((al, ai) => `
+          <div class="item-box ${al.active ? 'active-box' : 'inactive-item'}" style="margin:0; padding:8px;">
+            <div class="item-top" style="margin-bottom:3px;">
+              <div>
+                <b class="detail-link" onclick="openDetailModal('ally', ${ai})">${esc(al.name)} <span class="info-dot">ⓘ</span></b>
+                <span class="pill cyan">${esc(al.type)}</span>
+                <span class="pill gold">${esc(al.tierLabel)}</span>
+              </div>
+              <button class="small ${al.active ? 'success' : ''}" onclick="toggleAllyActive('${esc(al.id)}')">${al.active ? 'Ativo' : 'Off'}</button>
+            </div>
+            <div class="small-text">${esc(al.summary)}</div>
+            ${al.active && al.actionFormula ? `
+              <div style="margin-top:6px;">
+                <button class="small ${al.actionKind === 'heal' ? 'success' : 'primary'}" onclick="useAllyActiveAbility(${ai})">🎲 ${esc(al.actionLabel)}${al.peCost ? ` (-${al.peCost} ${calc.isRestringido ? 'Vigor' : 'PE'})` : ''}</button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
 
   return `
     <div class="grid-main">
@@ -906,7 +1025,7 @@ function renderPageCombate(c, calc) {
               <div class="muted" style="font-size:0.76rem; line-height:1.5;">
                 Natural: 10<br/>Uniforme: +${calc.ca.uniform}<br/>Escudo: +${calc.ca.shield}<br/>
                 Destreza: ${fmtSign(calc.ca.dex)}<br/>Auto/Talentos: ${fmtSign(calc.ca.extra - parseInt(c.caExtraManual || 0, 10))}<br/>
-                <b>RD Total:</b> ${calc.rd} ${parseInt(c.rdManual || 0, 10) ? `(Auto ${calc.rd - parseInt(c.rdManual || 0, 10)} + Manual ${parseInt(c.rdManual || 0, 10)})` : ''}
+                <b>RD Geral:</b> ${calc.rd}${calc.rdFisicaExtra ? ` • <b>Fís.:</b> ${calc.rdFisica}` : ''}${calc.rdRangedExtra ? ` • <b>Dist.:</b> ${calc.rdRanged}` : ''}${calc.rdAlma ? ` • <b>Alma:</b> ${calc.rdAlma}` : ''}
               </div>
             </div>
             <div style="display:flex; flex-direction:column; gap:6px;">
@@ -968,6 +1087,8 @@ function renderPageCombate(c, calc) {
               <button class="small" onclick="switchPage('inventario')">Gerenciar Arsenal</button>
             </div>
           </div>
+          ${auraBarHtml}
+          ${statesBarHtml}
           ${wbSummary.length ? `<div class="item-box" style="margin:0 0 8px; padding:6px 10px; border-color:rgba(16,185,129,0.4);"><div class="small-text"><b style="color:#6ee7b7;">Bônus Ativos de Combate:</b> ${esc(wbSummary.join(' • '))}${wb.sources?.length ? ` <span style="opacity:0.8;">(${esc(wb.sources.join(' | '))})</span>` : ''}</div></div>` : ''}
           <div style="overflow-x:auto;">
             <table class="data-table">
@@ -977,6 +1098,8 @@ function renderPageCombate(c, calc) {
           </div>
           ${!wbSummary.length && wb.sources?.length ? `<div class="small-text" style="margin-top:6px;"><b>Bônus automáticos de combate:</b> ${esc(wb.sources.join(' • '))}</div>` : ''}
         </div>
+
+        ${alliesCombatHtml}
 
         <div class="card">
           <div class="card-title">Testes de Resistência &amp; Perícias Principais</div>
@@ -1411,6 +1534,80 @@ function renderPageHabilidades(c, calc) {
     `;
   }).join('') || '<p class="muted">Nenhuma habilidade de especialização adicionada.</p>';
 
+  const alliesCardHtml = `
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title">
+        <span>Aliados &amp; Feiticeiros Companheiros (${(calc.allies || []).length})</span>
+        <div class="btn-pair">
+          <span class="pill cyan" title="Limite pelo Grau (habilidades ignoram)">Ref. Grau (${esc(c.grade)}): ${calc.allyGradeLimit}</span>
+          <button class="small primary" onclick="addManualAlly()">+ Adicionar Aliado</button>
+        </div>
+      </div>
+      ${(calc.allies || []).length ? `
+        <div class="grid-2" style="gap:10px;">
+          ${calc.allies.map((al, ai) => {
+            const availSkills = SKILLS_DEF.map(s => s.name).filter(sn => al.type !== 'Auxiliar' || (sn !== 'Luta' && sn !== 'Pontaria'));
+            const slotCnt = al.skillCount || al.specCount || 0;
+            return `
+              <div class="item-box ${al.active ? 'active-box' : 'inactive-item'}" style="margin:0;">
+                <div class="item-top" style="margin-bottom:6px;">
+                  <div>
+                    <strong class="detail-link" onclick="openDetailModal('ally', ${ai})">${esc(al.name)} <span class="info-dot">ⓘ</span></strong>
+                    <span class="pill">${esc(al.sourceLabel)}</span>
+                    <span class="pill gold">${esc(al.tierLabel)}</span>
+                  </div>
+                  <div class="btn-pair">
+                    <button class="small ${al.active ? 'success' : ''}" onclick="toggleAllyActive('${esc(al.id)}')">${al.active ? 'Ativo ✓' : 'Ausente'}</button>
+                    ${!al.isAuto ? `<button class="small danger" onclick="removeAlly('${esc(al.id)}')">✕</button>` : ''}
+                  </div>
+                </div>
+                <div class="grid-3" style="gap:6px; margin-bottom:6px;">
+                  <div class="field"><label>Nome</label><input type="text" value="${esc(al.name)}" oninput="setAllyFieldLive('${esc(al.id)}', 'name', this.value)" /></div>
+                  <div class="field"><label>Tipo de Aliado</label>
+                    <select onchange="setAllyField('${esc(al.id)}', 'type', this.value)">
+                      ${(al.allowedTypes || Object.keys(ALLY_TYPES_DEF)).map(tp => `<option value="${esc(tp)}" ${al.type === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="field"><label>Nível do Aliado</label>
+                    <select onchange="setAllyField('${esc(al.id)}', 'tierMode', this.value)">
+                      <option value="auto" ${al.tierMode === 'auto' ? 'selected' : ''}>Automático (${esc(al.tierLabel)})</option>
+                      <option value="iniciante" ${al.tierMode === 'iniciante' ? 'selected' : ''}>Iniciante</option>
+                      <option value="veterano" ${al.tierMode === 'veterano' ? 'selected' : ''}>Veterano</option>
+                      <option value="mestre" ${al.tierMode === 'mestre' ? 'selected' : ''}>Mestre</option>
+                    </select>
+                  </div>
+                </div>
+                ${al.type === 'Elementalista' ? `
+                  <div class="field" style="max-width:200px; margin-bottom:6px;">
+                    <label>Elemento</label>
+                    <select onchange="setAllyField('${esc(al.id)}', 'element', this.value)">
+                      ${AURA_ELEMENTS.map(el => `<option value="${esc(el)}" ${al.element === el ? 'selected' : ''}>${esc(el)}</option>`).join('')}
+                    </select>
+                  </div>
+                ` : ''}
+                ${slotCnt > 0 ? `
+                  <div class="grid-3" style="gap:6px; margin-bottom:6px;">
+                    ${Array.from({ length: slotCnt }, (_, si) => `
+                      <div class="field"><label>${al.type === 'Auxiliar' ? `Perícia ${si + 1} (+${al.tier === 'mestre' ? 4 : 2})` : `Especialista ${si + 1}`}</label>
+                        <select onchange="setAllySkillSlot('${esc(al.id)}', ${si}, this.value)">
+                          ${availSkills.map(sn => `<option value="${esc(sn)}" ${(al.skills?.[si] || availSkills[si]) === sn ? 'selected' : ''}>${esc(sn)}</option>`).join('')}
+                        </select>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                  <span class="small-text"><b>Efeito:</b> ${esc(al.summary)}</span>
+                  ${al.active && al.actionFormula ? `<button class="small ${al.actionKind === 'heal' ? 'success' : 'primary'}" onclick="useAllyActiveAbility(${ai})">🎲 ${esc(al.actionLabel)}</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : '<p class="muted" style="margin:0;">Nenhum aliado ainda. Adicione o talento <b>Feiticeiro Companheiro</b>, a habilidade <b>Companheiro Amaldiçoado Avançado</b> / <b>Maldição Companheira</b>, ou clique em <b>+ Adicionar Aliado</b>!</p>'}
+    </div>
+  `;
+
   return `
     <div class="grid-2" style="margin-bottom:14px;">
       <div class="card">
@@ -1429,6 +1626,8 @@ function renderPageHabilidades(c, calc) {
         <div class="small-text" style="margin-top:6px;"><b>Maestrias (${esc(c.spec)}):</b> ${esc(calc.specDef.equipMaestrias)}</div>
       </div>
     </div>
+
+    ${alliesCardHtml}
 
     <div class="grid-2">
       <div class="card">
@@ -1476,6 +1675,8 @@ function renderPageTecnica(c, calc) {
     { key: 'reversa', label: 'Energia Rev.' }
   ];
 
+  const hasFamiliaridade = (c.talents || []).some(tl => tl && tl.active !== false && tl.name === 'Familiaridade com Técnica');
+  const famCostRed = Math.floor(calc.maestria / 2);
   const skillsByLevel = [0, 1, 2, 3, 4, 5].map(lv => {
     const list = (t.skills || []).map((sk, idx) => ({ sk, idx })).filter(x => x.sk.level === lv);
     const unlocked = lv <= calc.tech.maxSkillLevel;
@@ -1498,10 +1699,12 @@ function renderPageTecnica(c, calc) {
           const tecLvHere = calc.specLevels?.['Especialista em Técnica'] || 0;
           const honradoBase = (tecLvHere >= 20 && lv >= 1 && lv <= 3) ? Math.max(1, Math.floor(baseC / 2)) : baseC;
           const econ = tecLvHere >= 10 && c.originChoices?.focoAmaldicoado === 'Economia' ? 1 : 0;
-          const finalC = lv === 0 ? 0 : Math.max(1, honradoBase - (sk.isMarca ? 1 : 0) - econ + condCost);
+          const famRed = (hasFamiliaridade && sk.familiarMode === 'cost') ? famCostRed : 0;
+          const finalC = lv === 0 ? 0 : Math.max(1, honradoBase - (sk.isMarca ? 1 : 0) - econ - famRed + condCost);
           const dmgTip = dInfo.isManual
             ? `Override manual (auto seria: ${dInfo.autoDmgFormula || '-'})`
             : (dInfo.breakdown.length ? dInfo.breakdown.join(' • ') : '');
+          const famLabel = sk.familiarMode === 'cost' ? `Fam: -${famCostRed} PE` : sk.familiarMode === 'dmg' ? 'Fam: +2d' : 'Familiar.';
           return `
             <div style="background:var(--surface); border:1px solid ${isOn && effs.length ? 'var(--cyan)' : 'var(--border)'}; border-radius:8px; padding:9px; margin-top:7px; ${isOn ? '' : 'opacity:0.6;'}">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
@@ -1516,6 +1719,7 @@ function renderPageTecnica(c, calc) {
                 </div>
                 <div class="btn-pair">
                   <span class="pill cyan">${finalC} PE</span>
+                  ${hasFamiliaridade ? `<button class="small ${sk.familiarMode ? 'gold' : ''}" onclick="cycleTechFamiliarMode(${idx})" title="Familiaridade com Técnica: alterna entre custo -${famCostRed} PE e +2 dados de dano">${famLabel}</button>` : ''}
                   <button class="small primary" onclick="useTechSkill(${idx}, ${finalC})">Usar</button>
                   ${dInfo.dmgFormula ? `<button class="small" onclick="rollTechSkillDmg(${idx})" title="${esc(dmgTip)}">Dano ${esc(dInfo.dmgFormula)}</button>` : ''}
                   ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('techSkill', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
@@ -1547,7 +1751,7 @@ function renderPageTecnica(c, calc) {
           <div class="field"><label>Nome da Técnica</label><input type="text" value="${esc(t.name || '')}" oninput="setTechFieldLive('name', this.value)" /></div>
           <div class="field"><label>Atributo Principal</label><select onchange="setTechField('keyAttr', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${t.keyAttr === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
           <div class="field"><label>Perícia da Técnica</label><select onchange="setTechField('skill', this.value)">${Object.keys(calc.skills).map(sn => `<option ${t.skill === sn ? 'selected' : ''}>${sn}</option>`).join('')}</select></div>
-          <div class="field"><label>Conhecidas / Ref. do Nível</label><input type="text" disabled value="${calc.tech.knownSkills} / ref. ${calc.tech.maxSkills} (até Nív ${calc.tech.maxSkillLevel}, livre)" /></div>
+          <div class="field"><label>Conhecidas / Ref. do Nível</label><input type="text" disabled value="${calc.tech.knownSkills} / ref. ${calc.tech.maxSkills}${calc.tech.freeBonus ? ` (+${calc.tech.freeBonus} livre)` : ''} (até Nív ${calc.tech.maxSkillLevel})" /></div>
         </div>
         <div class="grid-3" style="margin-bottom:8px;">
           <div class="q-stat"><div class="q-val crimson">${calc.tech.cd}</div><div class="q-lbl">CD de Técnica</div></div>
@@ -1662,20 +1866,33 @@ function renderPageTecnica(c, calc) {
         ${(c.aptitudes || []).map((a, idx) => {
           const effs = resolveItemEffects('aptitude', a, c.spec);
           const isOn = a.active !== false;
+          const isAuraEl = a.name === 'Aura Elemental' || a.name === 'Aura Elemental Aprimorada';
+          const isActiveRollApt = /^(Canalizar em Golpe|Canalização Avançada|Canalização Máxima|Cobrir-se|Cobertura Avançada|Projetar Energia|Projeção Avançada|Projeção Máxima|Energia Reversa|Cura Amplificada)$/i.test(a.name);
           return `
             <div class="item-box ${isOn && effs.length ? 'active-box' : ''} ${isOn ? '' : 'inactive-item'}">
               <div class="item-top">
                 <div>
                   <strong class="detail-link" onclick="openDetailModal('aptitude', ${idx})">${esc(a.name)} <span class="info-dot">ⓘ</span></strong>
                   <span class="pill">${esc(a.category || '')}</span>
+                  ${a.choice ? `<span class="pill cyan">${esc(a.choice)}</span>` : ''}
                   ${a.isCustom ? '<span class="pill gold">Criada</span>' : ''}
                 </div>
                 <div class="btn-pair">
+                  ${isActiveRollApt ? `<button class="small gold" onclick="useActiveAptitude('${esc(a.name)}')">🎲 Usar</button>` : ''}
                   ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('aptitude', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
                   <button class="small" onclick="openUniversalEditor('aptitude', ${idx})">Editar</button>
                   <button class="small danger" onclick="removeAptitude(${idx})">✕</button>
                 </div>
               </div>
+              ${isAuraEl ? `
+                <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0;">
+                  <button class="small ${calc.aura?.active ? 'success' : ''}" onclick="toggleAuraElemental()">${calc.aura?.active ? '⚡ Aura Ativa' : 'Aura Desativada'}</button>
+                  <select style="width:auto; min-width:125px; padding:3px 7px;" onchange="setAuraElement(this.value)">
+                    ${AURA_ELEMENTS.map(el => `<option value="${esc(el)}" ${calc.aura?.element === el ? 'selected' : ''}>${esc(el)}</option>`).join('')}
+                  </select>
+                  ${calc.aura?.aprimorada && calc.aura?.active ? `<span class="pill gold">+${esc(calc.aura.bonusDie)}</span>` : ''}
+                </div>
+              ` : ''}
               <div class="muted">${esc(a.desc || '')}</div>
               ${renderEffectBadges(effs)}
             </div>
@@ -1908,6 +2125,8 @@ function renderPageShikigamis(c, calc) {
               </div>
               <div class="btn-pair">
                 <span class="pill ${sc.spentPts <= sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (sem bloqueio)">Ref. ${sc.spentPts}/${sc.ptsBudget} pts</span>
+                ${calc.shikiMods?.melhorias?.length ? `<button class="small ${sh.melhoriaActive !== false ? 'success' : ''}" onclick="toggleShikiFlag(${idx}, 'melhoriaActive')" title="Aplicar Melhorias de Controlador nesta invocação">Melhoria ${sh.melhoriaActive !== false ? '✓' : 'Off'}</button>` : ''}
+                ${calc.shikiMods?.concentrarPoder ? `<button class="small ${sh.concentrarActive !== false ? 'gold' : ''}" onclick="toggleShikiFlag(${idx}, 'concentrarActive')" title="Aplicar Concentrar Poder nesta invocação">Concentrar ${sh.concentrarActive !== false ? '✓' : 'Off'}</button>` : ''}
                 <button class="small" onclick="openShikigamiScreen(${idx})">Editar</button>
                 <button class="small danger" onclick="removeShikigami(${idx})">✕</button>
               </div>
@@ -2551,14 +2770,16 @@ function pickCatalogItem(idx) {
     return;
   }
 
+  const initActive = !it.defaultInactive && !it.auto?.defaultInactive;
   if (catModalType === 'talents') {
     if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
-    c.talents.push({ name: it.name, desc: it.desc, active: true, isCustom: false });
+    c.talents.push({ name: it.name, desc: it.desc, active: initActive, isCustom: false });
   } else if (catModalType === 'aptitudes') {
-    c.aptitudes.push({ name: it.name, category: it.category, desc: it.desc, active: true, isCustom: false });
+    if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
+    c.aptitudes.push({ name: it.name, category: it.category, desc: it.desc, active: initActive, isCustom: false });
   } else if (catModalType === 'specAbilities') {
     if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
-    c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: true, isCustom: false });
+    c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: initActive, isCustom: false });
   } else if (catModalType === 'weapons') {
     c.weapons.push({
       id: 'w_' + Date.now(), name: it.name, cat: it.cat, group: it.group, dmg: it.dmg, crit: it.crit, type: it.type, props: it.props,
@@ -2576,6 +2797,8 @@ function pickCatalogItem(idx) {
     if (it.choiceType === 'skill') { showChoiceScreen(it.name, it.desc, { choiceType: 'skill', choiceLabel: 'Escolha a Perícia (+2)' }); return; }
     c.originChoices.anatomies.push({ name: it.name, desc: it.desc, choice: '', active: true });
   } else if (catModalType === 'dadivas') {
+    const dAuto = it.auto || (it.choiceType ? { choiceType: it.choiceType, choiceLabel: it.choiceLabel || 'Escolha', choices: it.choices || [] } : null);
+    if (dAuto?.choiceType) { showChoiceScreen(it.name, it.desc, dAuto); return; }
     c.originChoices.dadivas.push({ name: it.name, desc: it.desc, active: true });
   } else if (catModalType === 'kits') {
     c.kits = Array.isArray(c.kits) ? c.kits : [];
@@ -2596,6 +2819,7 @@ function pickCatalogItem(idx) {
 
 function showChoiceScreen(name, desc, auto) {
   const allSkills = SKILLS_DEF.map(s => s.name);
+  const trSkills = ['Fortitude', 'Reflexos', 'Astúcia', 'Vontade'];
   const aptKeys = [['energia', 'Energia'], ['controle', 'Controle e Leitura'], ['barreira', 'Barreira'], ['dominio', 'Domínio'], ['reversa', 'Energia Reversa']];
   let fieldsHtml = '';
 
@@ -2603,6 +2827,8 @@ function showChoiceScreen(name, desc, auto) {
     fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div>`;
   } else if (auto.choiceType === 'choiceList' || auto.choiceType === 'skillTR') {
     fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${auto.choices.map(ch => `<option value="${esc(ch)}">${esc(ch.length === 3 ? ch.toUpperCase() : ch)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'allyType') {
+    fieldsHtml = `<div class="field" style="grid-column:1/-1;"><label>${esc(auto.choiceLabel || 'Tipo de Aliado')}</label><select id="choiceSel1">${(auto.choices || Object.keys(ALLY_TYPES_DEF)).map(ch => `<option value="${esc(ch)}">${esc(ch)} — ${esc(ALLY_TYPES_DEF[ch]?.iniciante?.summary || '')}</option>`).join('')}</select></div>`;
   } else if (auto.choiceType === 'skill') {
     fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
   } else if (auto.choiceType === 'aptitude') {
@@ -2613,9 +2839,17 @@ function showChoiceScreen(name, desc, auto) {
     const phys = ATTRS.filter(a => auto.choices.includes(a.key));
     fieldsHtml = `<div class="field"><label>Atributo Físico 1</label><select id="choiceSel1">${phys.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Atributo Físico 2</label><select id="choiceSel2">${phys.map((a, i) => `<option value="${a.key}" ${i === 1 ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>`;
   } else if (auto.choiceType === 'twoSkills') {
-    fieldsHtml = `<div class="field"><label>Perícia 1</label><select id="choiceSel1">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2</label><select id="choiceSel2">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
+    fieldsHtml = `<div class="field"><label>Perícia 1</label><select id="choiceSel1">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2</label><select id="choiceSel2">${allSkills.map((s, i) => `<option value="${esc(s)}" ${i === 1 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'threeSkills') {
+    fieldsHtml = `<div class="field"><label>Perícia 1</label><select id="choiceSel1">${allSkills.map((s, i) => `<option value="${esc(s)}" ${i === 0 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2</label><select id="choiceSel2">${allSkills.map((s, i) => `<option value="${esc(s)}" ${i === 1 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 3</label><select id="choiceSel3">${allSkills.map((s, i) => `<option value="${esc(s)}" ${i === 2 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'twoTRSkills') {
+    const trs = auto.choices || trSkills;
+    fieldsHtml = `<div class="field"><label>TR 1 (Maestria)</label><select id="choiceSel1">${trs.map((s, i) => `<option value="${esc(s)}" ${i === 0 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="field"><label>TR 2 (Especialista)</label><select id="choiceSel2">${trs.map((s, i) => `<option value="${esc(s)}" ${i === 1 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'trAndIntSab') {
+    const trs = auto.choices || trSkills;
+    fieldsHtml = `<div class="field"><label>Teste de Resistência</label><select id="choiceSel1">${trs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Atributo Somado</label><select id="choiceSel2"><option value="int">Inteligência</option><option value="sab">Sabedoria</option></select></div>`;
   } else if (auto.choiceType === 'attrAndTwoSkills') {
-    fieldsHtml = `<div class="field"><label>Atributo (+1)</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Perícia 1 (Maestria)</label><select id="choiceSel2">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2 (Maestria)</label><select id="choiceSel3">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
+    fieldsHtml = `<div class="field"><label>Atributo (+1)</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Perícia 1 (Maestria)</label><select id="choiceSel2">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2 (Maestria)</label><select id="choiceSel3">${allSkills.map((s, i) => `<option value="${esc(s)}" ${i === 1 ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>`;
   }
 
   openOverlay(`
@@ -2642,11 +2876,26 @@ function confirmCatalogChoice() {
   const c2 = document.getElementById('choiceSel2')?.value || '';
   const c3 = document.getElementById('choiceSel3')?.value || '';
   const it = getCatalogItems(catModalType)[pendingCatIdx];
+  const initActive = !it.defaultInactive && !it.auto?.defaultInactive;
 
-  if (catModalType === 'talents') c.talents.push({ name: it.name, choice: c1, choice2: c2, choice3: c3, desc: it.desc, active: true, isCustom: false });
-  else if (catModalType === 'specAbilities') c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, choice: c1, choice2: c2, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: true, isCustom: false });
-  else if (catModalType === 'specialItems') c.inventory.push({ id: 'i_' + Date.now(), name: it.name, cat: it.cat, qty: 1, spaces: it.spaces || 1, cost: it.cost, equipped: true, active: true, choice: c1, desc: it.desc });
-  else if (catModalType === 'anatomies') c.originChoices.anatomies.push({ name: it.name, desc: it.desc, choice: c1, active: true });
+  if (catModalType === 'talents') {
+    c.talents.push({ name: it.name, choice: c1, choice2: c2, choice3: c3, desc: it.desc, active: initActive, isCustom: false });
+  } else if (catModalType === 'aptitudes') {
+    c.aptitudes.push({ name: it.name, category: it.category, choice: c1, choice2: c2, desc: it.desc, active: initActive, isCustom: false });
+    if (it.name === 'Aura Elemental' && c1) {
+      c.auraConfig = c.auraConfig || { active: true, element: '' };
+      c.auraConfig.element = c1;
+      c.auraConfig.active = true;
+    }
+  } else if (catModalType === 'specAbilities') {
+    c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, choice: c1, choice2: c2, choice3: c3, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: initActive, isCustom: false });
+  } else if (catModalType === 'specialItems') {
+    c.inventory.push({ id: 'i_' + Date.now(), name: it.name, cat: it.cat, qty: 1, spaces: it.spaces || 1, cost: it.cost, equipped: true, active: true, choice: c1, desc: it.desc });
+  } else if (catModalType === 'anatomies') {
+    c.originChoices.anatomies.push({ name: it.name, desc: it.desc, choice: c1, active: true });
+  } else if (catModalType === 'dadivas') {
+    c.originChoices.dadivas.push({ name: it.name, choice: c1, choice2: c2, choice3: c3, desc: it.desc, active: true });
+  }
   closeOverlay();
 }
 
@@ -3438,22 +3687,207 @@ function handleImportedPayload(parsed, sourceName) {
   showNoticeToast('Ficha importada!', `${norm.name} foi salva no seu navegador.`, 'success');
 }
 
-// ---------------- FULL-SIZE CHARACTER CREATION WIZARD ----------------
+// ---------------- FULL-SIZE CHARACTER CREATION WIZARD (v2.5: POINT-BUY CAP 15 + FICHAS NÍVEL+) ----------------
 let wizState = {
+  mode: 'lv1', // 'lv1' | 'lvplus'
+  step: 1,     // 1 | 2
   name: 'Novo Feiticeiro',
   level: 1,
-  method: 'fixed',
-  attrs: { for: 8, des: 14, con: 13, int: 15, sab: 12, car: 10 },
+  gradeOverride: '',
+  method: 'pointbuy',
+  attrs: { for: 10, des: 10, con: 10, int: 10, sab: 10, car: 10 },
+  levelAttrUps: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 },
   origin: 'Inato',
   clan: 'Clã Gojo',
   plus2: 'int',
   plus1: 'des',
+  pick4: { for: 1, des: 1, con: 1, int: 1, sab: 0, car: 0 },
+  pick2: { for: 1, des: 1, con: 0, int: 0, sab: 0, car: 0 },
+  restringidoPlus: { for: 1, des: 0, con: 0 },
+  derivadoCapUps: [],
   spec: 'Especialista em Técnica',
   techName: 'Técnica Inata'
 };
 const POINT_BUY_COST = { 8: -2, 9: -1, 10: 0, 11: 2, 12: 3, 13: 4, 14: 5, 15: 7 };
+const POINT_BUY_BUDGET = 17;
+const FIXED_ARRAY = [15, 14, 13, 12, 10, 8];
 
-function openWizard() {
+function getWizPointBuySpent() {
+  return ATTRS.reduce((acc, a) => acc + (POINT_BUY_COST[clamp(Math.round(+wizState.attrs[a.key] || 10), 8, 15)] ?? 0), 0);
+}
+
+function getWizOriginBonusAndCap(key) {
+  let bonus = 0;
+  let cap = 20;
+  const o = wizState.origin;
+  if (o === 'Inato' || o === 'Derivado' || o === 'Feto Amaldiçoado Híbrido') {
+    if (wizState.plus2 === key) bonus += 2;
+    else if (wizState.plus1 === key) bonus += 1;
+  } else if (o === 'Herdado') {
+    const clanDef = CLANS[wizState.clan];
+    if (clanDef?.attrPair) {
+      const p2 = clanDef.attrPair.includes(wizState.plus2) ? wizState.plus2 : clanDef.attrPair[0];
+      const p1 = clanDef.attrPair.find(x => x !== p2);
+      if (key === p2) bonus += 2;
+      else if (key === p1) bonus += 1;
+    } else {
+      if (wizState.plus2 === key) bonus += 2;
+      else if (wizState.plus1 === key) bonus += 1;
+    }
+  } else if (o === 'Restringido') {
+    if (['for', 'des', 'con'].includes(key)) {
+      bonus += 1 + Math.max(0, parseInt(wizState.restringidoPlus?.[key] || 0, 10));
+      cap = 26;
+    }
+  } else if (o === 'Sem Técnica') {
+    bonus += Math.max(0, parseInt(wizState.pick4?.[key] || 0, 10));
+  } else if (o === 'Corpo Amaldiçoado Mutante') {
+    bonus += Math.max(0, parseInt(wizState.pick2?.[key] || 0, 10));
+  }
+  if (o === 'Derivado' && Array.isArray(wizState.derivadoCapUps)) {
+    const cnt = wizState.derivadoCapUps.filter(x => x === key).length;
+    cap = Math.min(30, cap + cnt * 2);
+  }
+  return { bonus, cap };
+}
+
+function getWizLevelAttrBudget() {
+  return wizState.mode === 'lvplus' ? Math.floor(wizState.level / 4) * 2 : 0;
+}
+
+function getWizLevelAttrSpent() {
+  return ATTRS.reduce((acc, a) => acc + Math.max(0, parseInt(wizState.levelAttrUps?.[a.key] || 0, 10)), 0);
+}
+
+function clampWizLevelUps() {
+  const budget = getWizLevelAttrBudget();
+  if (!wizState.levelAttrUps) wizState.levelAttrUps = { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 };
+  let total = 0;
+  ATTRS.forEach(a => {
+    const { bonus, cap } = getWizOriginBonusAndCap(a.key);
+    const maxForAttr = Math.max(0, cap - (wizState.attrs[a.key] + bonus));
+    const cur = clamp(parseInt(wizState.levelAttrUps[a.key] || 0, 10) || 0, 0, maxForAttr);
+    const allowed = Math.min(cur, Math.max(0, budget - total));
+    wizState.levelAttrUps[a.key] = allowed;
+    total += allowed;
+  });
+}
+
+function openWizard(mode) {
+  const targetMode = mode === 'lvplus' ? 'lvplus' : (mode === 'lv1' ? 'lv1' : (wizState.mode || 'lv1'));
+  wizState.mode = targetMode;
+  wizState.step = 1;
+  wizState.level = targetMode === 'lvplus' ? (wizState.level >= 2 ? clamp(wizState.level, 2, 20) : 4) : 1;
+  wizState.gradeOverride = '';
+  wizState.levelAttrUps = wizState.levelAttrUps || { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 };
+  wizState.pick4 = wizState.pick4 || { for: 1, des: 1, con: 1, int: 1, sab: 0, car: 0 };
+  wizState.pick2 = wizState.pick2 || { for: 1, des: 1, con: 0, int: 0, sab: 0, car: 0 };
+  wizState.restringidoPlus = wizState.restringidoPlus || { for: 1, des: 0, con: 0 };
+  wizState.derivadoCapUps = Array.isArray(wizState.derivadoCapUps) ? wizState.derivadoCapUps : [];
+  if (wizState.method === 'pointbuy') {
+    ATTRS.forEach(a => { wizState.attrs[a.key] = clamp(Math.round(+wizState.attrs[a.key] || 10), 8, 15); });
+    if (getWizPointBuySpent() > POINT_BUY_BUDGET) {
+      wizState.attrs = { for: 10, des: 10, con: 10, int: 10, sab: 10, car: 10 };
+    }
+  }
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function setWizMode(mode) {
+  openWizard(mode);
+}
+
+function setWizLevel(lv) {
+  const clamped = wizState.mode === 'lvplus' ? clamp(Math.round(+lv || 2), 2, 20) : 1;
+  wizState.level = clamped;
+  const maxCaps = Math.floor(clamped / 4);
+  if (Array.isArray(wizState.derivadoCapUps) && wizState.derivadoCapUps.length > maxCaps) {
+    wizState.derivadoCapUps = wizState.derivadoCapUps.slice(0, maxCaps);
+  }
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function setWizMethod(method) {
+  wizState.method = method;
+  if (method === 'fixed') wizState.attrs = { for: 8, des: 14, con: 13, int: 15, sab: 12, car: 10 };
+  else if (method === 'pointbuy') wizState.attrs = { for: 10, des: 10, con: 10, int: 10, sab: 10, car: 10 };
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function setWizBaseAttr(key, rawVal) {
+  if (wizState.method === 'pointbuy') {
+    const requested = Math.round(+rawVal || 10);
+    let v = clamp(requested, 8, 15);
+    const otherSpent = ATTRS.reduce((acc, a) => acc + (a.key === key ? 0 : (POINT_BUY_COST[clamp(Math.round(+wizState.attrs[a.key] || 10), 8, 15)] ?? 0)), 0);
+    while (v > 8 && (otherSpent + POINT_BUY_COST[v]) > POINT_BUY_BUDGET) v--;
+    wizState.attrs[key] = v;
+    if (requested > 15) {
+      showNoticeToast('Limite máximo: 15', 'Na Compra por Pontos nenhum atributo base pode passar de 15 antes da Origem (LB p. 24).', 'info');
+    } else if (v < clamp(requested, 8, 15)) {
+      showNoticeToast('Pontos insuficientes', `Orçamento máximo de ${POINT_BUY_BUDGET} pontos atingido.`, 'info');
+    }
+  } else {
+    wizState.attrs[key] = clamp(Math.round(+rawVal || 10), 3, 20);
+  }
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function stepWizBaseAttr(key, delta) {
+  setWizBaseAttr(key, (wizState.attrs[key] || 10) + delta);
+}
+
+function assignWizFixedAttr(key, newVal) {
+  const val = parseInt(newVal, 10);
+  const oldVal = wizState.attrs[key];
+  const other = ATTRS.find(a => a.key !== key && wizState.attrs[a.key] === val);
+  if (other) wizState.attrs[other.key] = oldVal;
+  wizState.attrs[key] = val;
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function stepWizLevelAttr(key, delta) {
+  const budget = getWizLevelAttrBudget();
+  const spent = getWizLevelAttrSpent();
+  const cur = parseInt(wizState.levelAttrUps[key] || 0, 10) || 0;
+  const { bonus, cap } = getWizOriginBonusAndCap(key);
+  const next = cur + delta;
+  if (next < 0) return;
+  if (delta > 0) {
+    if (spent >= budget) {
+      showNoticeToast('Sem pontos restantes', `Todos os ${budget} pontos de nível já foram distribuídos.`, 'info');
+      return;
+    }
+    if ((wizState.attrs[key] + bonus + next) > cap) {
+      showNoticeToast('Limite natural atingido', `Este atributo já está no limite natural (${cap}).`, 'info');
+      return;
+    }
+  }
+  wizState.levelAttrUps[key] = next;
+  renderWizard();
+}
+
+function setWizOrigin(o) {
+  wizState.origin = o;
+  if (o === 'Restringido') wizState.spec = 'Restringido';
+  if (o === 'Sem Técnica' && wizState.spec === 'Especialista em Técnica') wizState.spec = 'Lutador';
+  if (o === 'Herdado') {
+    const pair = CLANS[wizState.clan]?.attrPair;
+    if (pair) { wizState.plus2 = pair[0]; wizState.plus1 = pair[1]; }
+  }
+  clampWizLevelUps();
+  renderWizard();
+}
+
+function setWizDerivadoCap(idx, val) {
+  wizState.derivadoCapUps = Array.isArray(wizState.derivadoCapUps) ? wizState.derivadoCapUps : [];
+  if (!val) wizState.derivadoCapUps.splice(idx, 1);
+  else wizState.derivadoCapUps[idx] = val;
+  clampWizLevelUps();
   renderWizard();
 }
 
@@ -3462,88 +3896,326 @@ function roll4d6DropLowest() {
     const r = Array.from({ length: 4 }, () => Math.floor(Math.random() * 6) + 1).sort((x, y) => x - y);
     wizState.attrs[a.key] = r[1] + r[2] + r[3];
   });
+  clampWizLevelUps();
   renderWizard();
 }
 
-function renderWizard() {
-  const spent = ATTRS.reduce((acc, a) => acc + (POINT_BUY_COST[clamp(wizState.attrs[a.key], 8, 15)] ?? 0), 0);
-  const ptsLeft = 17 - spent;
+function buildCharacterFromWizard(assignFullResources = true) {
+  const lv = wizState.mode === 'lvplus' ? clamp(wizState.level, 2, 20) : 1;
+  const ch = createDefaultCharacter({
+    name: wizState.name || 'Novo Feiticeiro',
+    level: lv,
+    grade: wizState.gradeOverride || getSuggestedGrade(lv),
+    origin: wizState.origin,
+    clan: wizState.clan,
+    spec: wizState.spec,
+    techName: wizState.techName || 'Técnica Inata',
+    keyAttr: wizState.plus2,
+    specCDAttr: SPECS[wizState.spec].cdAttrs[0],
+    baseAttrs: { ...wizState.attrs }
+  });
+  ch.levelAttrUps = wizState.mode === 'lvplus'
+    ? { ...wizState.levelAttrUps }
+    : { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 };
+  ch.originChoices.attrPlus2 = wizState.plus2;
+  ch.originChoices.attrPlus1 = wizState.plus1;
+  ch.originChoices.pick4 = { ...wizState.pick4 };
+  ch.originChoices.pick2 = { ...wizState.pick2 };
+  ch.originChoices.restringidoPlus = { ...wizState.restringidoPlus };
+  ch.originChoices.derivadoCapUps = wizState.origin === 'Derivado' ? [...(wizState.derivadoCapUps || [])] : [];
+  ch.skills = {};
+  SPECS[wizState.spec].fixedSkills.forEach(sk => { ch.skills[sk] = 'maestria'; });
+  if (assignFullResources) {
+    const calc = computeSheet(ch);
+    ch.pvCur = calc.pvMax;
+    ch.peCur = calc.peMax;
+  }
+  return ch;
+}
 
-  openOverlay(`
-    <div class="overlay-view">
-      <div class="overlay-header">
-        <h2>Criar Nova Ficha — Livro Básico v2.0</h2>
-        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+function renderWizOriginBonusFields() {
+  const o = wizState.origin;
+  if (o === 'Herdado') {
+    const pair = CLANS[wizState.clan]?.attrPair;
+    return `
+      <div class="field"><label>Clã Herdado</label><select onchange="wizState.clan=this.value; const p=CLANS[this.value]?.attrPair; if(p){wizState.plus2=p[0];wizState.plus1=p[1];} clampWizLevelUps(); renderWizard();">${Object.keys(CLANS).map(cl => `<option ${wizState.clan === cl ? 'selected' : ''}>${cl}</option>`).join('')}</select></div>
+      <div class="field"><label>Bônus +2 Clã</label><select onchange="wizState.plus2=this.value; if(wizState.plus1===this.value){wizState.plus1=(ATTRS.find(x=>x.key!==this.value)||ATTRS[0]).key;} clampWizLevelUps(); renderWizard();">${(pair || ATTRS.map(a => a.key)).map(k => `<option value="${k}" ${wizState.plus2 === k ? 'selected' : ''}>${k.toUpperCase()}</option>`).join('')}</select></div>
+      ${!pair ? `<div class="field"><label>Bônus +1 Clã</label><select onchange="wizState.plus1=this.value; clampWizLevelUps(); renderWizard();">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>` : `<div class="small-text" style="align-self:end;">+1 automático no outro atributo do clã.</div>`}
+    `;
+  }
+  if (o === 'Restringido') {
+    return ['for', 'des', 'con'].map(k => `<div class="field"><label>Extra ${k.toUpperCase()} (+1 base + extra)</label><input type="number" min="0" max="4" value="${wizState.restringidoPlus?.[k] || 0}" onchange="wizState.restringidoPlus['${k}']=clamp(+this.value||0,0,4); clampWizLevelUps(); renderWizard();" /></div>`).join('') + `<div class="small-text" style="grid-column:1/-1;">Restringido: +1 em FOR/DES/CON (limite natural 26) e distribua +1 extra físico.</div>`;
+  }
+  if (o === 'Sem Técnica' || o === 'Corpo Amaldiçoado Mutante') {
+    const mapKey = o === 'Sem Técnica' ? 'pick4' : 'pick2';
+    const maxPts = o === 'Sem Técnica' ? 4 : 2;
+    const sum = ATTRS.reduce((acc, a) => acc + (wizState[mapKey]?.[a.key] || 0), 0);
+    return `<div class="small-text" style="grid-column:1/-1;">Distribua <b>${maxPts}</b> pontos de Origem (usados: <b>${sum}/${maxPts}</b>):</div>` +
+      ATTRS.map(a => `<div class="field"><label>${a.short}</label><input type="number" min="0" max="${maxPts}" value="${wizState[mapKey]?.[a.key] || 0}" onchange="wizState['${mapKey}']['${a.key}']=clamp(+this.value||0,0,${maxPts}); clampWizLevelUps(); renderWizard();" /></div>`).join('');
+  }
+  const derCaps = o === 'Derivado' && wizState.mode === 'lvplus' && Math.floor(wizState.level / 4) > 0
+    ? `<div style="grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px;">
+        <span class="small-text"><b>Desenvolvimento Inesperado (Derivado — +2 limite/4 nív.):</b></span>
+        ${Array.from({ length: Math.floor(wizState.level / 4) }, (_, idx) => `
+          <select style="width:auto; min-width:85px; padding:4px 6px;" onchange="setWizDerivadoCap(${idx}, this.value)">
+            <option value="">— Lim. ${idx + 1} —</option>
+            ${ATTRS.map(a => `<option value="${a.key}" ${wizState.derivadoCapUps?.[idx] === a.key ? 'selected' : ''}>${a.short} (+2)</option>`).join('')}
+          </select>
+        `).join('')}
+      </div>`
+    : '';
+  return `
+    <div class="field"><label>Bônus +2 Origem</label><select onchange="wizState.plus2=this.value; if(wizState.plus1===this.value){wizState.plus1=(ATTRS.find(x=>x.key!==this.value)||ATTRS[0]).key;} clampWizLevelUps(); renderWizard();">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus2 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+    <div class="field"><label>Bônus +1 Origem</label><select onchange="wizState.plus1=this.value; if(wizState.plus2===this.value){wizState.plus2=(ATTRS.find(x=>x.key!==this.value)||ATTRS[0]).key;} clampWizLevelUps(); renderWizard();">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+    ${derCaps}
+  `;
+}
+
+function renderWizBaseAttrsBox() {
+  const spent = getWizPointBuySpent();
+  const ptsLeft = POINT_BUY_BUDGET - spent;
+  const cells = ATTRS.map(a => {
+    const val = wizState.attrs[a.key];
+    if (wizState.method === 'pointbuy') {
+      const cost = POINT_BUY_COST[clamp(Math.round(+val || 10), 8, 15)] ?? 0;
+      const nextVal = val + 1;
+      const nextDiff = nextVal <= 15 ? ((POINT_BUY_COST[nextVal] ?? 99) - cost) : 99;
+      const canInc = val < 15 && nextDiff <= ptsLeft;
+      const canDec = val > 8;
+      return `
+        <div class="pb-card">
+          <div class="small-text" style="font-weight:800;">${a.name.toUpperCase()}</div>
+          <div class="pb-stepper">
+            <button class="small" ${canDec ? '' : 'disabled'} onclick="stepWizBaseAttr('${a.key}', -1)">-</button>
+            <input type="number" min="8" max="15" value="${val}" onchange="setWizBaseAttr('${a.key}', this.value)" />
+            <button class="small cyan" ${canInc ? '' : 'disabled'} onclick="stepWizBaseAttr('${a.key}', 1)">+</button>
+          </div>
+          <div class="small-text">${cost > 0 ? `Custo: <b>${cost}</b> pts` : cost < 0 ? `Reembolsa: <b>+${Math.abs(cost)}</b>` : 'Custo: <b>0</b> pts'} ${val >= 15 ? '<span class="pill gold" style="padding:0 5px; font-size:0.62rem;">MÁX 15</span>' : ''}</div>
+        </div>
+      `;
+    }
+    if (wizState.method === 'fixed') {
+      return `
+        <div class="pb-card">
+          <div class="small-text" style="font-weight:800;">${a.name.toUpperCase()}</div>
+          <select onchange="assignWizFixedAttr('${a.key}', this.value)" style="text-align:center; font-weight:800;">
+            ${FIXED_ARRAY.map(v => `<option value="${v}" ${val === v ? 'selected' : ''}>${v} (${fmtSign(calcMod(v))})</option>`).join('')}
+          </select>
+          <div class="small-text">Troca automática</div>
+        </div>
+      `;
+    }
+    return `
+      <div class="pb-card">
+        <div class="small-text" style="font-weight:800;">${a.name.toUpperCase()}</div>
+        <input type="number" min="3" max="20" value="${val}" style="text-align:center; font-weight:800;" onchange="setWizBaseAttr('${a.key}', this.value)" />
+        <div class="small-text">Mod: <b>${fmtSign(calcMod(val))}</b></div>
       </div>
-      <div class="overlay-body">
-        <div class="grid-3" style="margin-bottom:12px;">
-          <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
-          <div class="field"><label>Nível Inicial</label><input type="number" min="1" max="20" value="${wizState.level}" onchange="wizState.level=clamp(+this.value||1,1,20)" /></div>
-          <div class="field"><label>Método de Atributos</label>
-            <select onchange="wizState.method=this.value; if(this.value==='fixed'){wizState.attrs={for:8,des:14,con:13,int:15,sab:12,car:10};} else if(this.value==='pointbuy'){wizState.attrs={for:10,des:10,con:10,int:10,sab:10,car:10};} renderWizard();">
+    `;
+  }).join('');
+
+  return `
+    <div class="item-box" style="margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <strong>Atributos Base (Nível 1)</strong>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          ${wizState.method === 'pointbuy' ? `<span class="pill ${ptsLeft === 0 ? 'green' : ptsLeft > 0 ? 'cyan' : 'red'}">Pontos Restantes: ${ptsLeft} / ${POINT_BUY_BUDGET} (Máx. 15/atrib.)</span>` : ''}
+          ${wizState.method === 'roll' ? `<button class="small cyan" onclick="roll4d6DropLowest()">🎲 Rolar 4d6 (descarta menor)</button>` : ''}
+        </div>
+      </div>
+      <div class="grid-3" style="gap:8px;">${cells}</div>
+      ${wizState.method === 'pointbuy' ? `<div class="small-text" style="margin-top:8px;">Tabela oficial (LB p. 24): <b>8</b> (+2) • <b>9</b> (+1) • <b>10</b> (0) • <b>11</b> (-2) • <b>12</b> (-3) • <b>13</b> (-4) • <b>14</b> (-5) • <b>15</b> (-7). Bônus de Origem e Pontos de Nível somam depois!</div>` : ''}
+    </div>
+  `;
+}
+
+function renderWizard() {
+  const isPlus = wizState.mode === 'lvplus';
+  const lvBudget = getWizLevelAttrBudget();
+  const lvSpent = getWizLevelAttrSpent();
+  const lvLeft = lvBudget - lvSpent;
+
+  const modeTabsHtml = `
+    <div class="wiz-mode-tabs">
+      <button class="${!isPlus ? 'primary' : ''}" onclick="setWizMode('lv1')">+ Nova Ficha (Nível 1)</button>
+      <button class="${isPlus ? 'gold' : ''}" onclick="setWizMode('lvplus')">⚡ Fichas Nível+ (Nív. 2–20)</button>
+    </div>
+  `;
+
+  let bodyHtml = '';
+  if (!isPlus) {
+    // 1-step Level 1 creation
+    bodyHtml = `
+      ${modeTabsHtml}
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
+        <div class="field"><label>Método de Atributos</label>
+          <select onchange="setWizMethod(this.value)">
+            <option value="pointbuy" ${wizState.method === 'pointbuy' ? 'selected' : ''}>Compra por Pontos (17 pts — máx. 15)</option>
+            <option value="fixed" ${wizState.method === 'fixed' ? 'selected' : ''}>Valores Fixos (15,14,13,12,10,8)</option>
+            <option value="roll" ${wizState.method === 'roll' ? 'selected' : ''}>Rolagem (4d6 descarta menor)</option>
+          </select>
+        </div>
+      </div>
+      ${renderWizBaseAttrsBox()}
+      <div class="grid-3" style="margin-bottom:12px;">
+        <div class="field"><label>Origem</label><select onchange="setWizOrigin(this.value)">${Object.keys(ORIGINS).map(o => `<option ${wizState.origin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+        <div class="field"><label>Especialização</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label>Nome da Técnica Amaldiçoada</label><input type="text" value="${esc(wizState.techName)}" oninput="wizState.techName=this.value" /></div>
+      </div>
+      <div class="item-box" style="margin-bottom:12px;">
+        <div class="small-text" style="font-weight:800; margin-bottom:6px;">Bônus da Origem (${esc(wizState.origin)})</div>
+        <div class="grid-3">${renderWizOriginBonusFields()}</div>
+      </div>
+      <div class="overlay-footer">
+        <button onclick="closeOverlay()">Cancelar</button>
+        <button class="primary" onclick="finishWizard()">Criar Ficha Nível 1 ✓</button>
+      </div>
+    `;
+  } else if (wizState.step === 1) {
+    // Fichas Nível+ STEP 1: Level & Attribute Points Distribution
+    const milestones = [4, 8, 12, 16, 20];
+    const lvDistCards = ATTRS.map(a => {
+      const base = wizState.attrs[a.key];
+      const { bonus, cap } = getWizOriginBonusAndCap(a.key);
+      const lvUp = parseInt(wizState.levelAttrUps?.[a.key] || 0, 10) || 0;
+      const tot = base + bonus + lvUp;
+      const canInc = lvLeft > 0 && tot < cap;
+      const canDec = lvUp > 0;
+      return `
+        <div class="pb-card ${lvUp > 0 ? 'lv-boosted' : ''}">
+          <div class="small-text" style="font-weight:800;">${a.name.toUpperCase()}</div>
+          <div class="num" style="font-size:1.35rem; font-weight:900; color:var(--text);">${tot} <span style="color:#38bdf8; font-size:0.95rem;">(${fmtSign(calcMod(tot))})</span></div>
+          <div class="small-text">Base ${base} ${bonus ? `+ Orig. +${bonus}` : ''} ${lvUp ? `+ Nív. +${lvUp}` : ''} • Lim. ${cap}</div>
+          <div class="pb-stepper">
+            <button class="small" ${canDec ? '' : 'disabled'} onclick="stepWizLevelAttr('${a.key}', -1)">-</button>
+            <span class="pill ${lvUp > 0 ? 'gold' : ''}" style="min-width:44px; justify-content:center;">+${lvUp}</span>
+            <button class="small gold" ${canInc ? '' : 'disabled'} onclick="stepWizLevelAttr('${a.key}', 1)">+</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyHtml = `
+      ${modeTabsHtml}
+      <div class="wiz-step-bar">
+        <span class="wiz-step active">1. Nível &amp; Pontos de Atributo</span>
+        <span class="wiz-step">2. Especialização, Técnica &amp; Resumo</span>
+      </div>
+      <div class="item-box" style="margin-bottom:12px;">
+        <div class="grid-2" style="align-items:end; gap:12px;">
+          <div>
+            <div class="small-text" style="font-weight:800; margin-bottom:5px;">Nível Inicial da Ficha (2 a 20)</div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button class="small" onclick="setWizLevel(${wizState.level - 1})">-</button>
+              <input type="number" min="2" max="20" style="width:68px; text-align:center; font-weight:900;" value="${wizState.level}" onchange="setWizLevel(this.value)" />
+              <button class="small gold" onclick="setWizLevel(${wizState.level + 1})">+</button>
+              ${[4, 5, 8, 10, 12, 15, 16, 20].map(lv => `<button class="small ${wizState.level === lv ? 'gold' : ''}" onclick="setWizLevel(${lv})">${lv}</button>`).join('')}
+            </div>
+          </div>
+          <div class="field"><label>Método dos Atributos Base (Nív. 1)</label>
+            <select onchange="setWizMethod(this.value)">
+              <option value="pointbuy" ${wizState.method === 'pointbuy' ? 'selected' : ''}>Compra por Pontos (17 pts — máx. 15)</option>
               <option value="fixed" ${wizState.method === 'fixed' ? 'selected' : ''}>Valores Fixos (15,14,13,12,10,8)</option>
-              <option value="pointbuy" ${wizState.method === 'pointbuy' ? 'selected' : ''}>Compra por Pontos (17 pts)</option>
               <option value="roll" ${wizState.method === 'roll' ? 'selected' : ''}>Rolagem (4d6 descarta menor)</option>
             </select>
           </div>
         </div>
-
-        <div class="item-box" style="margin-bottom:12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <strong>Atributos Base</strong>
-            ${wizState.method === 'pointbuy' ? `<span class="pill ${ptsLeft >= 0 ? 'cyan' : 'red'}">Pontos Restantes: ${ptsLeft} / 17</span>` : ''}
-            ${wizState.method === 'roll' ? `<button class="small cyan" onclick="roll4d6DropLowest()">🎲 Rolar 4d6 (descarta menor)</button>` : ''}
-          </div>
-          <div class="grid-3">
-            ${ATTRS.map(a => `<div class="field"><label>${a.name}</label><input type="number" min="${wizState.method === 'pointbuy' ? 8 : 3}" max="${wizState.method === 'pointbuy' ? 15 : 20}" value="${wizState.attrs[a.key]}" onchange="wizState.attrs['${a.key}']=+this.value||10; renderWizard();" /></div>`).join('')}
-          </div>
-        </div>
-
-        <div class="grid-2" style="margin-bottom:12px;">
-          <div class="field"><label>Origem</label><select onchange="wizState.origin=this.value; if(this.value==='Restringido') wizState.spec='Restringido'; if(this.value==='Sem Técnica' && wizState.spec==='Especialista em Técnica') wizState.spec='Lutador'; renderWizard();">${Object.keys(ORIGINS).map(o => `<option ${wizState.origin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-          <div class="field"><label>Especialização</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-          ${wizState.origin === 'Herdado' ? `<div class="field"><label>Clã Herdado</label><select onchange="wizState.clan=this.value">${Object.keys(CLANS).map(cl => `<option ${wizState.clan === cl ? 'selected' : ''}>${cl}</option>`).join('')}</select></div>` : ''}
-          <div class="field"><label>Bônus +2 Origem</label><select onchange="wizState.plus2=this.value">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus2 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
-          <div class="field"><label>Bônus +1 Origem</label><select onchange="wizState.plus1=this.value">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
-          <div class="field"><label>Nome da Técnica Amaldiçoada</label><input type="text" value="${esc(wizState.techName)}" oninput="wizState.techName=this.value" /></div>
-        </div>
-
-        <div class="overlay-footer">
-          <button onclick="closeOverlay()">Cancelar</button>
-          <button class="primary" onclick="finishWizard()">Criar Ficha Automática ✓</button>
-        </div>
       </div>
+
+      ${renderWizBaseAttrsBox()}
+
+      <div class="item-box" style="margin-bottom:12px;">
+        <div class="grid-3" style="margin-bottom:8px;">
+          <div class="field"><label>Origem</label><select onchange="setWizOrigin(this.value)">${Object.keys(ORIGINS).map(o => `<option ${wizState.origin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+          <div class="small-text" style="grid-column:span 2; align-self:end;">Escolha a origem antes de distribuir os pontos de nível para calcular o total final e os limites naturais corretos.</div>
+        </div>
+        <div class="grid-3">${renderWizOriginBonusFields()}</div>
+      </div>
+
+      <div class="item-box" style="margin-bottom:12px; border-color:var(--gold);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <strong>⚡ Distribuição de Pontos de Atributo por Nível (Nív. ${wizState.level})</strong>
+          <span class="pill ${lvLeft === 0 ? 'green' : 'gold'}">Restantes: ${lvLeft} / ${lvBudget}</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
+          ${milestones.map(m => `<span class="pill ${wizState.level >= m ? 'gold' : ''}">Nív ${m}: +2 pts ${wizState.level >= m ? '✓' : ''}</span>`).join('')}
+        </div>
+        ${lvBudget === 0
+          ? `<div class="muted" style="margin-bottom:8px;">No nível ${wizState.level}, o personagem ainda não atingiu o primeiro marco (+2 pontos no nível 4). Você já pode avançar para a próxima etapa!</div>`
+          : `<div class="grid-3" style="gap:8px;">${lvDistCards}</div>`
+        }
+      </div>
+
+      <div class="overlay-footer">
+        <button onclick="closeOverlay()">Cancelar</button>
+        <button class="gold" onclick="wizState.step=2; renderWizard();">Próximo: Especialização &amp; Resumo →</button>
+      </div>
+    `;
+  } else {
+    // Fichas Nível+ STEP 2: Identity, Spec, Technique & Live Preview Summary
+    const previewChar = buildCharacterFromWizard(false);
+    const previewCalc = computeSheet(previewChar);
+    const expectedHabCount = Math.max(0, wizState.level - 1) + (wizState.origin === 'Inato' ? 1 : 0);
+    bodyHtml = `
+      ${modeTabsHtml}
+      <div class="wiz-step-bar">
+        <span class="wiz-step done" style="cursor:pointer;" onclick="wizState.step=1; renderWizard();">1. Nível &amp; Pontos ✓</span>
+        <span class="wiz-step active">2. Especialização, Técnica &amp; Resumo</span>
+      </div>
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
+        <div class="field"><label>Grau (sugerido: ${esc(getSuggestedGrade(wizState.level))})</label>
+          <select onchange="wizState.gradeOverride=this.value; renderWizard();">
+            ${['4º Grau', '3º Grau', '2º Grau', '1º Grau', 'Grau Especial'].map(g => `<option ${previewChar.grade === g ? 'selected' : ''}>${g}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Especialização Principal</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label>Nome da Técnica Amaldiçoada</label><input type="text" value="${esc(wizState.techName)}" oninput="wizState.techName=this.value" /></div>
+      </div>
+
+      <div class="item-box" style="margin-bottom:12px;">
+        <div class="small-text" style="font-weight:800; margin-bottom:8px;">PREVIEW AUTOMÁTICO — ${esc(wizState.origin)} • ${esc(wizState.spec)} Nível ${wizState.level}</div>
+        <div class="domain-stats-grid">
+          <div class="domain-stat-box"><div class="dv crimson">${previewCalc.pvMax}</div><div class="dl">PV Máx.</div></div>
+          <div class="domain-stat-box"><div class="dv cyan">${previewCalc.peMax}</div><div class="dl">${previewCalc.isRestringido ? 'Vigor' : 'PE'} Máx.</div></div>
+          <div class="domain-stat-box"><div class="dv">${previewCalc.ca.total}</div><div class="dl">CA Base</div></div>
+          <div class="domain-stat-box"><div class="dv gold">+${previewCalc.maestria}</div><div class="dl">Maestria</div></div>
+          <div class="domain-stat-box"><div class="dv cyan">${previewCalc.isRestringido ? '0' : previewCalc.aptPointsBudget}</div><div class="dl">Pts Aptidão</div></div>
+          <div class="domain-stat-box"><div class="dv">${expectedHabCount}</div><div class="dl">Hab./Talentos Ref.</div></div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
+          ${ATTRS.map(a => `<span class="pill"><b>${a.short}:</b> ${previewCalc.attrs[a.key].total} (${fmtSign(previewCalc.attrs[a.key].mod)})</span>`).join('')}
+        </div>
+        <div class="small-text" style="margin-top:8px;">Os pontos de atributo dos níveis (${lvSpent}/${lvBudget}) serão salvos automaticamente na coluna <b>Nív</b> da ficha. Depois de criar, basta escolher suas Habilidades, Talentos, Aptidões e Técnica pelo catálogo!</div>
+      </div>
+
+      <div class="overlay-footer">
+        <button onclick="wizState.step=1; renderWizard();">← Voltar aos Atributos</button>
+        <button class="primary" onclick="finishWizard()">Criar Ficha Nível ${wizState.level} ✓</button>
+      </div>
+    `;
+  }
+
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>${isPlus ? '⚡ Criar Ficha Nível+ (Acima do Nível 1)' : 'Criar Nova Ficha — Livro Básico v2.0'}</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">${bodyHtml}</div>
     </div>
   `);
 }
 
 function finishWizard() {
-  const ch = createDefaultCharacter({
-    name: wizState.name || 'Novo Feiticeiro',
-    level: wizState.level,
-    grade: getSuggestedGrade(wizState.level),
-    origin: wizState.origin,
-    clan: wizState.clan,
-    spec: wizState.spec,
-    techName: wizState.techName,
-    keyAttr: wizState.plus2,
-    specCDAttr: SPECS[wizState.spec].cdAttrs[0],
-    baseAttrs: { ...wizState.attrs }
-  });
-  ch.originChoices.attrPlus2 = wizState.plus2;
-  ch.originChoices.attrPlus1 = wizState.plus1;
-  ch.skills = {};
-  SPECS[wizState.spec].fixedSkills.forEach(sk => { ch.skills[sk] = 'maestria'; });
-
-  const calc = computeSheet(ch);
-  ch.pvCur = calc.pvMax;
-  ch.peCur = calc.peMax;
+  const ch = buildCharacterFromWizard(true);
   characters.push(normalizeCharacter(ch));
   currentId = ch.id;
   viewMode = 'sheet';
   activePage = 'combate';
   renderApp();
-  showNoticeToast('Ficha criada!', `${ch.name} pronta para jogar.`, 'success');
+  showNoticeToast('Ficha criada!', `${ch.name} (Nível ${ch.level}) pronta para jogar.`, 'success');
 }
 
 // ---------------- MUTATIONS ----------------
@@ -3776,13 +4448,225 @@ function spendHitDie(die) {
   c.pvCur = Math.min(calc.pvMax, c.pvCur + Math.max(1, total));
   renderApp();
 }
+function getDadivaBonusDie(c, attrKey) {
+  const map = {
+    for: 'Força Devastadora',
+    des: 'Agilidade Exímia',
+    con: 'Físico Robusto',
+    int: 'Mente Afiada',
+    sab: 'Percepção Aguçada',
+    car: 'Semblante Cativante'
+  };
+  const target = map[attrKey];
+  if (!target) return '';
+  const list = c?.originChoices?.dadivas || [];
+  return list.some(d => d && (typeof d === 'string' ? d === target : (d.name === target && d.active !== false))) ? '+1d4' : '';
+}
 function rollAttr(key) {
-  const at = computeSheet(currentChar()).attrs[key];
-  rollExpression(`Atributo: ${at.name}`, `1d20${fmtSign(at.mod)}`);
+  const c = currentChar();
+  const at = computeSheet(c).attrs[key];
+  const d4 = getDadivaBonusDie(c, key);
+  rollExpression(`Atributo: ${at.name}${d4 ? ' (Dádiva +1d4)' : ''}`, `1d20${fmtSign(at.mod)}${d4}`);
 }
 function rollSkillIdx(idx) {
-  const sk = computeSheet(currentChar()).skills[SKILLS_DEF[idx].name];
-  rollExpression(sk.name, `1d20${fmtSign(sk.total)}`);
+  const c = currentChar();
+  const sk = computeSheet(c).skills[SKILLS_DEF[idx].name];
+  const d4 = (sk.rawName !== 'Luta' && sk.rawName !== 'Pontaria') ? getDadivaBonusDie(c, sk.attr) : '';
+  rollExpression(`${sk.name}${d4 ? ' (Dádiva +1d4)' : ''}`, `1d20${fmtSign(sk.total)}${d4}`);
+}
+function toggleSheetMenu(ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  document.getElementById('sheetMenuPop')?.classList.toggle('open');
+}
+function getEmpolgacaoDie(c) {
+  const hasMax = (c?.specAbilities || []).some(sa => sa && sa.active !== false && sa.name === 'Empolgação Máxima');
+  const emp = clamp(parseInt(c?.empolgacao || 1, 10) || 1, 1, 5);
+  return hasMax
+    ? ({ 1: '', 2: '2d4', 3: '2d6', 4: '2d8', 5: '3d6' }[emp] || '')
+    : ({ 1: '', 2: '1d4', 3: '1d6', 4: '2d4', 5: '2d6' }[emp] || '');
+}
+function toggleAuraElemental() {
+  const c = currentChar();
+  c.auraConfig = c.auraConfig || { active: true, element: '' };
+  c.auraConfig.active = c.auraConfig.active === false;
+  renderApp();
+}
+function setAuraElement(el) {
+  const c = currentChar();
+  c.auraConfig = c.auraConfig || { active: true, element: '' };
+  c.auraConfig.element = el;
+  const ae = (c.aptitudes || []).find(a => a && a.name === 'Aura Elemental');
+  if (ae) ae.choice = el;
+  renderApp();
+}
+function setEmpolgacao(v) {
+  currentChar().empolgacao = clamp(parseInt(v || 1, 10) || 1, 1, 5);
+  renderApp();
+}
+function rollEmpolgacaoDie() {
+  const c = currentChar();
+  const d = getEmpolgacaoDie(c);
+  if (d) rollExpression(`Empolgação Nív. ${c.empolgacao || 1}`, d, 'normal');
+}
+function setNearbyShikis(v) {
+  currentChar().nearbyShikis = clamp(parseInt(v || 0, 10) || 0, 0, 10);
+  renderApp();
+}
+function toggleShikiFlag(idx, field) {
+  const sh = currentChar()?.shikigamis?.[idx];
+  if (!sh) return;
+  sh[field] = sh[field] === false;
+  renderApp();
+}
+function cycleTechFamiliarMode(idx) {
+  const sk = currentChar()?.technique?.skills?.[idx];
+  if (!sk) return;
+  sk.familiarMode = sk.familiarMode === 'cost' ? 'dmg' : sk.familiarMode === 'dmg' ? '' : 'cost';
+  renderApp();
+}
+function useActiveAptitude(name) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const ctrlLv = Math.max(1, calc.aptLevels?.controle || 1);
+  const revLv = calc.aptLevels?.reversa || 0;
+  const keyAttr = c.technique?.keyAttr || 'int';
+  const keyMod = Math.max(0, calc.attrs[keyAttr]?.mod || 0);
+  const healMod = Math.max(0, Math.max(calc.attrs.car?.mod || 0, calc.attrs.sab?.mod || 0));
+  if (/Canaliza/i.test(name)) {
+    const die = /M[áa]xima/i.test(name) ? '12' : /Avan[çc]ada/i.test(name) ? '10' : '8';
+    const spend = ctrlLv;
+    c.peCur = Math.max(0, c.peCur - spend);
+    rollExpression(`${name} (-${spend} PE)`, `${spend}d${die}`, 'normal');
+    renderApp();
+  } else if (/Cobrir|Cobertura/i.test(name)) {
+    const spend = Math.max(2, 2 + (calc.aptLevels?.controle || 0) * 2);
+    const die = /Avan[çc]ada/i.test(name) ? '2d4+3' : '2d2+2';
+    c.peCur = Math.max(0, c.peCur - 1);
+    rollExpression(`${name} (1 PE / máx ${spend} PE)`, die, 'normal');
+    renderApp();
+  } else if (/Projetar|Proje[çc][ãa]o/i.test(name)) {
+    const spend = 1 + (calc.aptLevels?.controle || 0);
+    const die = /M[áa]xima/i.test(name) ? '3d8' : /Avan[çc]ada/i.test(name) ? '2d6' : '1d10';
+    const mult = /Avan[çc]ada|M[áa]xima/i.test(name) ? 2 : 1;
+    const modAdd = keyMod * mult;
+    c.peCur = Math.max(0, c.peCur - spend);
+    const [cnt, sides] = die.split('d').map(Number);
+    rollExpression(`${name} (-${spend} PE)`, `${cnt * spend}d${sides}${modAdd ? fmtSign(modAdd) : ''}`, 'normal');
+    renderApp();
+  } else if (/Energia Reversa|Cura Amplificada/i.test(name)) {
+    const isAmp = /Amplificada/i.test(name);
+    const extraDice = (calc.level >= 10 ? 1 : 0) + (calc.level >= 15 ? 1 : 0) + (calc.level >= 20 ? 1 : 0);
+    const sides = isAmp ? 8 : 6;
+    const modAdd = isAmp ? healMod * 2 : healMod;
+    const peCost = 2; // 1 ER = 2 PE
+    c.peCur = Math.max(0, c.peCur - peCost);
+    const rolled = rollExpression(`${name} (1 ER / -2 PE • máx ${isAmp ? 1 + revLv : 1 + Math.floor(revLv / 2)} ER)`, `${2 + extraDice}d${sides}${modAdd ? fmtSign(modAdd) : ''}`, 'normal') || 0;
+    if (rolled > 0) c.pvCur = Math.min(calc.pvMax, c.pvCur + rolled);
+    renderApp();
+  }
+}
+function ensureAllyRecord(c, idOrKey) {
+  c.allies = Array.isArray(c.allies) ? c.allies : [];
+  let rec = c.allies.find(x => x && (x.id === idOrKey || x.sourceKey === idOrKey));
+  if (rec) return rec;
+  const calc = computeSheet(c);
+  const virt = (calc.allies || []).find(a => a.id === idOrKey || a.sourceKey === idOrKey);
+  if (!virt) return null;
+  let stableKey = virt.sourceKey;
+  if (virt.isAuto) {
+    const mTal = String(virt.sourceKey || '').match(/^talent:(\d+):/);
+    const mSp = String(virt.sourceKey || '').match(/^spec:(\d+):/);
+    if (mTal && c.talents?.[+mTal[1]]) {
+      const tObj = c.talents[+mTal[1]];
+      if (!tObj.allyKey) tObj.allyKey = 'ak_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      stableKey = tObj.allyKey;
+    } else if (mSp && c.specAbilities?.[+mSp[1]]) {
+      const saObj = c.specAbilities[+mSp[1]];
+      if (!saObj.allyKey) saObj.allyKey = 'ak_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      stableKey = saObj.allyKey;
+    }
+  }
+  rec = {
+    id: stableKey,
+    sourceKey: stableKey,
+    name: virt.name,
+    type: virt.type,
+    tierMode: virt.tierMode || 'auto',
+    active: virt.active !== false,
+    skills: Array.isArray(virt.skills) ? [...virt.skills] : ['Percepção', 'Intuição', 'Ocultismo'],
+    element: virt.element || 'Queimante'
+  };
+  c.allies.push(rec);
+  return rec;
+}
+function addManualAlly() {
+  const c = currentChar();
+  c.allies = Array.isArray(c.allies) ? c.allies : [];
+  c.allies.push({
+    id: 'ally_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    sourceKey: 'manual',
+    name: 'Novo Aliado',
+    type: 'Analista',
+    tierMode: 'auto',
+    active: true,
+    skills: ['Percepção', 'Intuição', 'Ocultismo'],
+    element: 'Queimante'
+  });
+  renderApp();
+}
+function removeAlly(id) {
+  const c = currentChar();
+  c.allies = (c.allies || []).filter(a => a && a.id !== id && a.sourceKey !== id);
+  renderApp();
+}
+function toggleAllyActive(id) {
+  const c = currentChar();
+  const rec = ensureAllyRecord(c, id);
+  if (!rec) return;
+  rec.active = rec.active === false;
+  renderApp();
+}
+function setAllyField(id, field, val) {
+  const c = currentChar();
+  const rec = ensureAllyRecord(c, id);
+  if (!rec) return;
+  rec[field] = val;
+  if (field === 'type' && rec.sourceKey && rec.sourceKey !== 'manual') {
+    const tObj = (c.talents || []).find(t => t && t.allyKey === rec.sourceKey);
+    if (tObj) tObj.choice = val;
+    const saObj = (c.specAbilities || []).find(sa => sa && sa.allyKey === rec.sourceKey);
+    if (saObj) saObj.choice = val;
+  }
+  renderApp();
+}
+function setAllyFieldLive(id, field, val) {
+  const c = currentChar();
+  const rec = ensureAllyRecord(c, id);
+  if (!rec) return;
+  rec[field] = val;
+  saveCharacters();
+}
+function setAllySkillSlot(id, slotIdx, val) {
+  const c = currentChar();
+  const rec = ensureAllyRecord(c, id);
+  if (!rec) return;
+  rec.skills = Array.isArray(rec.skills) ? rec.skills : ['Percepção', 'Intuição', 'Ocultismo'];
+  while (rec.skills.length <= slotIdx) rec.skills.push('Percepção');
+  rec.skills[slotIdx] = val;
+  renderApp();
+}
+function useAllyActiveAbility(idx) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const al = (calc.allies || [])[idx];
+  if (!al || !al.actionFormula) return;
+  if (al.peCost > 0) c.peCur = Math.max(0, c.peCur - al.peCost);
+  const rolled = rollExpression(`${al.name}: ${al.actionLabel}`, al.actionFormula, 'normal') || 0;
+  if (al.actionKind === 'heal' && rolled > 0) {
+    c.pvCur = Math.min(calc.pvMax, c.pvCur + rolled);
+    showNoticeToast(`Cura: ${al.name}`, `+${rolled} PV restaurados.`, 'success');
+  }
+  renderApp();
 }
 function cycleSkillStateIdx(idx) {
   const rawName = SKILLS_DEF[idx].name;
@@ -4691,6 +5575,39 @@ function openDetailModal(kind, refA, refB) {
         addSection('Características', it.featuresList.map(f => `<div style="margin-bottom:4px;"><b>${esc(f.name)}:</b> <span class="muted">${esc(f.desc || '')}</span></div>`).join(''));
       }
     }
+  } else if (kind === 'ally' && c && calc && (calc.allies || [])[refA]) {
+    const al = calc.allies[refA];
+    const tDef = ALLY_TYPES_DEF[al.type] || ALLY_TYPES_DEF.Analista;
+    title = al.name;
+    desc = al.desc || '';
+    pills = [
+      `<span class="pill cyan">${esc(al.type)}</span>`,
+      `<span class="pill gold">${esc(al.tierLabel)}</span>`,
+      `<span class="pill">${esc(al.sourceLabel)}</span>`,
+      al.active ? '<span class="pill green">Ativo</span>' : '<span class="pill">Ausente</span>'
+    ];
+    meta = [
+      metaCell('Benefício Atual', al.summary),
+      metaCell('Limite do Grau (Ref.)', `${calc.allyGradeLimit} (habilidades ignoram)`)
+    ];
+    if (al.type === 'Elementalista') meta.push(metaCell('Elemento', al.element || 'Queimante'));
+    if (al.skillCount || al.specCount) {
+      const n = al.skillCount || al.specCount;
+      meta.push(metaCell('Perícias Escolhidas', (al.skills || []).slice(0, n).join(', ') || '-'));
+    }
+    addSection('Progressão do Tipo de Aliado (LB pp. 366–367)', `
+      <div style="display:grid; gap:5px;">
+        <div><span class="pill ${al.tier === 'iniciante' ? 'green' : ''}">Iniciante</span> <span class="muted">${esc(tDef.iniciante.summary)}</span></div>
+        <div><span class="pill ${al.tier === 'veterano' ? 'green' : ''}">Veterano</span> <span class="muted">${esc(tDef.veterano.summary)}</span></div>
+        <div><span class="pill ${al.tier === 'mestre' ? 'green' : ''}">Mestre</span> <span class="muted">${esc(tDef.mestre.summary)}</span></div>
+      </div>
+    `);
+    actions = [
+      al.active && al.actionFormula
+        ? `<button class="small ${al.actionKind === 'heal' ? 'success' : 'primary'}" onclick="useAllyActiveAbility(${refA})">🎲 ${esc(al.actionLabel)}</button>`
+        : '',
+      `<button class="small" onclick="closeDetailModal(); switchPage('habilidades')">Gerenciar</button>`
+    ].filter(Boolean);
   }
 
   const bodyEl = document.getElementById('detailModal');
@@ -4718,7 +5635,14 @@ function openDetailModal(kind, refA, refB) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeDetailModal();
+  if (e.key === 'Escape') {
+    closeDetailModal();
+    document.getElementById('sheetMenuPop')?.classList.remove('open');
+  }
+});
+document.addEventListener('click', (e) => {
+  const wrap = e.target.closest?.('.sheet-menu-wrap');
+  if (!wrap) document.getElementById('sheetMenuPop')?.classList.remove('open');
 });
 
 window.addEventListener('DOMContentLoaded', () => {
