@@ -1,0 +1,4737 @@
+// Interface CRIS-inspired — Feiticeiros & Maldições (Livro Básico v2.0)
+
+const STORAGE_KEY = 'fem_v2_1_characters';
+const LEGACY_STORAGE_KEY = 'fem_v2_characters';
+let characters = [];
+let currentId = null;
+let viewMode = 'home'; // 'home' | 'sheet' | 'overlay'
+let previousView = 'home';
+let activePage = 'combate';
+let globalRollMode = 'normal'; // 'normal' | 'adv' | 'dis'
+let diceHistory = [];
+let toastTimer = null;
+let compFilter = '';
+let compTab = 'talents';
+
+// Safe HTML escaping
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, s => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[s]));
+}
+
+// ---------------- SPEC LABEL & STORAGE MIGRATION ----------------
+function formatSpecLabel(ch) {
+  if (!ch) return '';
+  if (Array.isArray(ch.multiclass) && ch.multiclass.length > 0) {
+    const pLv = Math.max(1, parseInt(ch.primarySpecLevel || 1, 10));
+    const parts = [`${ch.spec} ${pLv}`];
+    ch.multiclass.forEach(m => {
+      if (m && m.spec) parts.push(`${m.spec} ${Math.max(1, parseInt(m.level || 1, 10))}`);
+    });
+    return parts.join(' / ');
+  }
+  return ch.spec || '';
+}
+
+function normalizeCharacter(ch) {
+  const base = createDefaultCharacter({});
+  const safeCh = (ch && typeof ch === 'object') ? ch : {};
+  const merged = { ...base, ...safeCh };
+  ch = safeCh;
+  if (!ORIGINS[merged.origin]) merged.origin = 'Inato';
+  if (!SPECS[merged.spec]) merged.spec = 'Especialista em Técnica';
+  merged.multiclass = Array.isArray(ch.multiclass)
+    ? ch.multiclass.filter(m => m && m.spec).map(m => ({ spec: m.spec, level: Math.max(1, parseInt(m.level || 1, 10)) }))
+    : [];
+  merged.primarySpecLevel = ch.primarySpecLevel ? Math.max(1, parseInt(ch.primarySpecLevel, 10)) : null;
+  if (merged.multiclass.length > 0 && !merged.primarySpecLevel) {
+    const secSum = merged.multiclass.reduce((a, m) => a + m.level, 0);
+    merged.primarySpecLevel = Math.max(1, parseInt(ch.level || 1, 10) - secSum);
+  }
+  merged.rdManual = parseInt(ch.rdManual || 0, 10) || 0;
+  merged.pvManual = parseInt(ch.pvManual || 0, 10) || 0;
+  merged.peManual = parseInt(ch.peManual || 0, 10) || 0;
+  merged.originChoices = { ...base.originChoices, ...(ch.originChoices || {}) };
+  if (!Array.isArray(merged.originChoices.combatStyles) || !merged.originChoices.combatStyles.length) {
+    merged.originChoices.combatStyles = merged.originChoices.combatStyle
+      ? [merged.originChoices.combatStyle]
+      : ['Estilo do Duelista'];
+  }
+  merged.originChoices.fundamentos = Array.isArray(ch.originChoices?.fundamentos) ? ch.originChoices.fundamentos : [];
+  merged.originChoices.controladorApogeu = ch.originChoices?.controladorApogeu || '';
+  merged.originChoices.pick4 = { ...base.originChoices.pick4, ...(ch.originChoices?.pick4 || {}) };
+  merged.originChoices.pick2 = { ...base.originChoices.pick2, ...(ch.originChoices?.pick2 || {}) };
+  merged.originChoices.restringidoPlus = { ...base.originChoices.restringidoPlus, ...(ch.originChoices?.restringidoPlus || {}) };
+  merged.originChoices.anatomies = Array.isArray(ch.originChoices?.anatomies)
+    ? ch.originChoices.anatomies.map(a => typeof a === 'string' ? { name: a, choice: '', active: true } : a)
+    : [];
+  merged.originChoices.dadivas = Array.isArray(ch.originChoices?.dadivas)
+    ? ch.originChoices.dadivas.map(d => typeof d === 'string' ? { name: d, active: true } : d)
+    : [];
+  merged.originChoices.derivadoCapUps = Array.isArray(ch.originChoices?.derivadoCapUps) ? ch.originChoices.derivadoCapUps : [];
+  merged.baseAttrs = { ...base.baseAttrs, ...(ch.baseAttrs || {}) };
+  merged.levelAttrUps = { ...base.levelAttrUps, ...(ch.levelAttrUps || {}) };
+  merged.manualAttrBonus = { ...base.manualAttrBonus, ...(ch.manualAttrBonus || {}) };
+  merged.deathSaves = { success: [false, false, false], fail: [false, false, false], ...(ch.deathSaves || {}) };
+  merged.hitDiceSpent = { d12: 0, d10: 0, d8: 0, ...(ch.hitDiceSpent || {}) };
+  merged.aptitudeLevels = { ...base.aptitudeLevels, ...(ch.aptitudeLevels || {}) };
+  merged.technique = { ...base.technique, ...(ch.technique || {}) };
+  merged.technique.skills = Array.isArray(ch.technique?.skills)
+    ? ch.technique.skills.map(sk => ({ ...sk, manualDmgOverride: sk.manualDmgOverride || '' }))
+    : [];
+  merged.technique.domainEffects = Array.isArray(ch.technique?.domainEffects) ? ch.technique.domainEffects : [];
+  merged.technique.domainExtraDesc = ch.technique?.domainExtraDesc || '';
+  merged.uniform = { ...base.uniform, ...(ch.uniform || {}) };
+  merged.uniform.grade = merged.uniform.grade || 'comum';
+  merged.uniform.props = Array.isArray(ch.uniform?.props) ? ch.uniform.props : [];
+  merged.shield = { ...base.shield, ...(ch.shield || {}) };
+  merged.shield.props = Array.isArray(ch.shield?.props) ? ch.shield.props : [];
+  merged.kits = Array.isArray(ch.kits) ? ch.kits : [];
+  merged.kitBuffs = {
+    armeiroWeapon: false,
+    armeiroShield: false,
+    armeiroMaestria: 0,
+    cookMaestria: 0,
+    ...(ch.kitBuffs || {}),
+    mealProps: Array.isArray(ch.kitBuffs?.mealProps) ? ch.kitBuffs.mealProps : []
+  };
+  merged.weapons = Array.isArray(ch.weapons)
+    ? ch.weapons.map(w => ({
+        ...w,
+        customBonusDice: parseInt(w.customBonusDice || 0, 10) || 0,
+        manualDmgOverride: w.manualDmgOverride || ''
+      }))
+    : [];
+  merged.inventory = Array.isArray(ch.inventory) ? ch.inventory : [];
+  merged.talents = Array.isArray(ch.talents) ? ch.talents : [];
+  merged.specAbilities = Array.isArray(ch.specAbilities) ? ch.specAbilities : [];
+  merged.aptitudes = Array.isArray(ch.aptitudes) ? ch.aptitudes : [];
+  const rawInvocList = Array.isArray(ch.shikigamis) ? ch.shikigamis : (Array.isArray(ch.invocacoes) ? ch.invocacoes : []);
+  merged.shikigamis = rawInvocList.map(sh => ({
+        kind: 'Invocação',
+        intermediary: '',
+        caAttr: 'des',
+        movAttr: 'des',
+        pvBonus: 0,
+        caBonus: 0,
+        movBonus: 0,
+        rdBonus: 0,
+        extraCost: 0,
+        customBonusHit: 0,
+        customBonusDmg: 0,
+        customBonusDice: 0,
+        actions: '',
+        ...sh,
+        attrs: { for: 10, des: 10, con: 10, int: 6, sab: 10, car: 6, ...(sh.attrs || {}) },
+        skills: Array.isArray(sh.skills) ? sh.skills : [],
+        actionsList: Array.isArray(sh.actionsList)
+          ? sh.actionsList.map(a => ({ ...a, manualDmgOverride: a.manualDmgOverride || '', customBonusDice: parseInt(a.customBonusDice || 0, 10) || 0 }))
+          : [],
+        featuresList: Array.isArray(sh.featuresList) ? sh.featuresList : []
+      }));
+  merged.votos = Array.isArray(ch.votos) ? ch.votos : [];
+  merged.votos.forEach(v => {
+    if (!Array.isArray(v.effects)) {
+      v.effects = (v.autoMod && v.autoMod.type && v.autoMod.type !== 'none') ? [{ ...v.autoMod }] : [];
+    }
+  });
+  merged.activeConditions = Array.isArray(ch.activeConditions) ? ch.activeConditions : [];
+  merged.appearance = { ...base.appearance, ...(ch.appearance || {}) };
+  merged.customSkillNames = { ...base.customSkillNames, ...(ch.customSkillNames || {}) };
+  merged.skills = ch.skills || {};
+  merged.skillOutros = ch.skillOutros || {};
+  merged.trainings = ch.trainings || {};
+  return merged;
+}
+
+function loadCharacters() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      characters = Array.isArray(parsed)
+        ? parsed.filter(ch => ch && typeof ch === 'object').map(ch => {
+            try { return normalizeCharacter(ch); } catch { return null; }
+          }).filter(Boolean)
+        : [];
+    } else {
+      // Migrate only real user-created sheets from legacy storage, skipping old example sheet
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        characters = Array.isArray(legacy)
+          ? legacy.filter(ch => ch && typeof ch === 'object' && ch.name && ch.name !== 'Satoru (Exemplo Nív 1)').map(ch => {
+              try { return normalizeCharacter(ch); } catch { return null; }
+            }).filter(Boolean)
+          : [];
+        if (characters.length) saveCharacters();
+      } else {
+        characters = [];
+      }
+    }
+  } catch {
+    characters = [];
+  }
+  if (characters.length > 0) {
+    currentId = characters[0].id;
+    viewMode = 'sheet';
+  } else {
+    currentId = null;
+    viewMode = 'home';
+  }
+}
+
+function saveCharacters() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(characters));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function currentChar() {
+  if (!characters.length) return null;
+  return characters.find(c => c.id === currentId) || characters[0];
+}
+
+// ---------------- VIEW SWITCHING (IN-FLOW FULL-SIZE OVERLAY) ----------------
+function syncViewVisibility() {
+  const homeEl = document.getElementById('homeView');
+  const sheetEl = document.getElementById('sheetView');
+  const ovEl = document.getElementById('overlayView');
+  const topbarActions = document.getElementById('topbarActions');
+  const mobileBtn = document.getElementById('mobileMenuBtn');
+
+  const hasChars = characters.length > 0;
+  if (homeEl) homeEl.style.display = viewMode === 'home' ? 'block' : 'none';
+  if (sheetEl) sheetEl.style.display = (viewMode === 'sheet' && hasChars) ? 'block' : 'none';
+  if (ovEl) ovEl.style.display = viewMode === 'overlay' ? 'block' : 'none';
+
+  // Hide busy topbar actions on empty home screen
+  if (topbarActions) topbarActions.style.visibility = (hasChars || viewMode === 'sheet') ? 'visible' : 'hidden';
+  if (topbarActions && !hasChars) topbarActions.style.display = 'none';
+  else if (topbarActions && hasChars) topbarActions.style.display = '';
+  if (mobileBtn) mobileBtn.style.display = hasChars ? '' : 'none';
+}
+
+function openOverlay(html) {
+  if (viewMode !== 'overlay') previousView = viewMode;
+  viewMode = 'overlay';
+  const ov = document.getElementById('overlayView');
+  ov.innerHTML = html;
+  syncViewVisibility();
+  // Close mobile menu when opening a screen
+  document.getElementById('topbarActions')?.classList.remove('mobile-open');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function closeOverlay() {
+  if (!characters.length) {
+    viewMode = 'home';
+    renderApp();
+    return;
+  }
+  viewMode = previousView === 'home' ? 'home' : 'sheet';
+  renderApp();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function goHome() {
+  viewMode = 'home';
+  renderApp();
+}
+
+function toggleMobileMenu() {
+  document.getElementById('topbarActions')?.classList.toggle('mobile-open');
+}
+
+function openConfirmOverlay(title, message, onConfirmCode) {
+  openOverlay(`
+    <div class="overlay-view" style="max-width:560px; margin:20px auto; min-height:auto;">
+      <div class="overlay-header">
+        <h2>${esc(title)}</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="muted" style="font-size:0.92rem; margin:0 0 18px;">${esc(message)}</p>
+        <div class="overlay-footer" style="margin-top:0; border-top:none; padding-top:0;">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="danger" onclick="${onConfirmCode}">Confirmar</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+// ---------------- DICE & TOAST ENGINE ----------------
+function setRollMode(mode) {
+  globalRollMode = mode;
+  renderTopbarState();
+}
+
+function rollExpression(label, expr, modeOverride = null) {
+  const mode = modeOverride || globalRollMode || 'normal';
+  const clean = String(expr || '').replace(/\s+/g, '');
+  if (!clean) return;
+  const tokens = clean.match(/[+-]?[^+-]+/g);
+  if (!tokens) {
+    showNoticeToast(label, 'Fórmula inválida: ' + expr, 'error');
+    return;
+  }
+
+  let total = 0;
+  const parts = [];
+  let hasNat20 = false;
+  let hasNat1 = false;
+  let usedMode = 'normal';
+
+  for (const tok of tokens) {
+    const sign = tok.startsWith('-') ? -1 : 1;
+    const body = tok.replace(/^[+-]/, '');
+    const dm = body.match(/^(\d+)d(\d+)$/i);
+    if (dm) {
+      const count = clamp(parseInt(dm[1], 10), 1, 50);
+      const sides = clamp(parseInt(dm[2], 10), 2, 1000);
+      if (count === 1 && sides === 20 && mode !== 'normal') {
+        usedMode = mode;
+        const r1 = Math.floor(Math.random() * 20) + 1;
+        const r2 = Math.floor(Math.random() * 20) + 1;
+        const picked = mode === 'adv' ? Math.max(r1, r2) : Math.min(r1, r2);
+        if (picked === 20) hasNat20 = true;
+        if (picked === 1) hasNat1 = true;
+        total += sign * picked;
+        parts.push(`${sign < 0 ? '-' : ''}[${r1}, ${r2} → ${picked}]`);
+      } else {
+        const rolls = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
+        if (count === 1 && sides === 20) {
+          if (rolls[0] === 20) hasNat20 = true;
+          if (rolls[0] === 1) hasNat1 = true;
+        }
+        const sum = rolls.reduce((a, b) => a + b, 0);
+        total += sign * sum;
+        parts.push(`${sign < 0 ? '-' : ''}[${rolls.join(', ')}]`);
+      }
+    } else if (/^\d+$/.test(body)) {
+      const n = parseInt(body, 10);
+      total += sign * n;
+      parts.push(`${sign < 0 ? '-' : '+'}${n}`);
+    } else {
+      showNoticeToast(label, 'Fórmula inválida: ' + expr, 'error');
+      return;
+    }
+  }
+
+  const detail = parts.join(' ');
+  const entry = {
+    time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    label, expr, total, detail, hasNat20, hasNat1, mode: usedMode
+  };
+  diceHistory.unshift(entry);
+  if (diceHistory.length > 25) diceHistory.pop();
+  renderTopbarState();
+  renderHistoryDrawer();
+  showDiceToast(entry);
+  return total;
+}
+
+function showDiceToast(entry) {
+  const dock = document.getElementById('diceDock');
+  const cls = entry.hasNat20 ? 'crit-toast' : entry.hasNat1 ? 'fail-toast' : '';
+  const modeTag = entry.mode === 'adv' ? ' • Vantagem' : entry.mode === 'dis' ? ' • Desvantagem' : '';
+  const critTag = entry.hasNat20
+    ? ' <span class="crit-nat20">CRÍTICO (20)!</span>'
+    : entry.hasNat1
+      ? ' <span class="crit-nat1">DESASTRE (1)!</span>'
+      : '';
+  dock.innerHTML = `
+    <div class="dice-toast ${cls}">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <strong style="font-size:0.85rem;">${esc(entry.label)}</strong>
+        <button class="small" onclick="document.getElementById('diceDock').innerHTML=''">✕</button>
+      </div>
+      <div class="small-text">${esc(entry.expr)}${modeTag}${critTag}</div>
+      <div style="display:flex; align-items:baseline; gap:8px; margin-top:4px;">
+        <span class="num" style="font-size:1.55rem; font-weight:900; color:#38bdf8;">${entry.total}</span>
+        <span class="small-text">${esc(entry.detail)}</span>
+      </div>
+    </div>
+  `;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { dock.innerHTML = ''; }, 5800);
+}
+
+function showNoticeToast(title, message, kind = 'info') {
+  const dock = document.getElementById('diceDock');
+  const border = kind === 'error' ? 'var(--danger)' : kind === 'success' ? 'var(--green)' : 'var(--gold)';
+  dock.innerHTML = `
+    <div class="dice-toast" style="border-color:${border};">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <strong style="font-size:0.85rem;">${esc(title)}</strong>
+        <button class="small" onclick="document.getElementById('diceDock').innerHTML=''">✕</button>
+      </div>
+      <div class="muted" style="margin-top:3px;">${esc(message)}</div>
+    </div>
+  `;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { dock.innerHTML = ''; }, 4500);
+}
+
+function rollFreeDice() {
+  const el = document.getElementById('freeDiceInput');
+  const val = el?.value.trim();
+  if (!val) return;
+  rollExpression('Rolagem Livre', val);
+}
+
+function toggleHistoryDrawer() {
+  const el = document.getElementById('historyDrawer');
+  el.classList.toggle('open');
+  if (el.classList.contains('open')) renderHistoryDrawer();
+}
+
+function renderHistoryDrawer() {
+  const list = document.getElementById('historyList');
+  if (!list) return;
+  if (!diceHistory.length) {
+    list.innerHTML = '<div class="muted">Nenhuma rolagem registrada ainda.</div>';
+    return;
+  }
+  list.innerHTML = diceHistory.map(e => `
+    <div class="history-item">
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--muted);">
+        <span><b>${esc(e.label)}</b></span>
+        <span>${e.time}</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:2px;">
+        <span class="small-text">${esc(e.expr)} ${esc(e.detail)}</span>
+        <strong class="num" style="font-size:1.1rem; color:${e.hasNat20 ? '#34d399' : e.hasNat1 ? '#fb7185' : '#38bdf8'};">${e.total}</strong>
+      </div>
+    </div>
+  `).join('');
+}
+
+function clearHistory() {
+  diceHistory = [];
+  renderTopbarState();
+  renderHistoryDrawer();
+}
+
+// ---------------- PREREQUISITE CHECKER ----------------
+function checkPrereq(prereqStr, char, calc, specContext = null) {
+  if (!prereqStr) return { ok: true, reason: '' };
+  const missing = [];
+  const p = prereqStr;
+  const effLv = (specContext && calc.specLevels?.[specContext]) ? calc.specLevels[specContext] : calc.level;
+  const lvM = p.match(/Nível\s+(\d+)/i);
+  if (lvM && effLv < parseInt(lvM[1], 10)) missing.push(`Nível ${lvM[1]}`);
+  const origM = p.match(/Origem\s+([A-Za-zÀ-ú\s]+?)(?:,|e\s+Nível|$)/i);
+  if (origM) {
+    const reqOrig = origM[1].trim();
+    if (!char.origin.toLowerCase().includes(reqOrig.toLowerCase())) missing.push(`Origem ${reqOrig}`);
+  }
+  const map = { força: 'for', destreza: 'des', constituição: 'con', inteligência: 'int', sabedoria: 'sab', carisma: 'car' };
+  const orAttrM = p.match(/(Força|Destreza|Constituição|Inteligência|Sabedoria|Carisma)\s+ou\s+(Força|Destreza|Constituição|Inteligência|Sabedoria|Carisma)\s+(\d+)/i);
+  if (orAttrM) {
+    const k1 = map[orAttrM[1].toLowerCase()];
+    const k2 = map[orAttrM[2].toLowerCase()];
+    const req = parseInt(orAttrM[3], 10);
+    if (calc.attrs[k1].total < req && calc.attrs[k2].total < req) missing.push(`${orAttrM[1]} ou ${orAttrM[2]} ${req}`);
+  } else {
+    const singleAttrRegex = /(Força|Destreza|Constituição|Inteligência|Sabedoria|Carisma)\s+(\d+)/gi;
+    let m;
+    while ((m = singleAttrRegex.exec(p)) !== null) {
+      const k = map[m[1].toLowerCase()];
+      const req = parseInt(m[2], 10);
+      if (calc.attrs[k].total < req) missing.push(`${m[1]} ${req}`);
+    }
+  }
+  const aptMap = [
+    ['Energia Reversa', 'reversa'],
+    ['Controle e Leitura', 'controle'],
+    ['Domínio', 'dominio'],
+    ['Barreira', 'barreira'],
+    ['Energia', 'energia']
+  ];
+  for (const [label, key] of aptMap) {
+    const am = p.match(new RegExp(`Aptidão em ${label}\\s+(\\d+)`, 'i'));
+    if (am && calc.aptLevels[key] < parseInt(am[1], 10)) missing.push(`Aptidão ${label} ${am[1]}`);
+  }
+  const skM = p.match(/Maestria em\s+([A-Za-zÀ-ú]+)/i);
+  if (skM) {
+    const skName = skM[1].trim();
+    const sk = Object.values(calc.skills).find(s => s.rawName.toLowerCase() === skName.toLowerCase());
+    if (sk && sk.state === 'none') missing.push(`Maestria em ${sk.rawName}`);
+  }
+  return { ok: missing.length === 0, reason: missing.join(', ') };
+}
+
+// ---------------- RENDER MASTER ----------------
+function renderTopbarState() {
+  document.querySelectorAll('.roll-mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === globalRollMode);
+  });
+  const histBtn = document.getElementById('histBtn');
+  if (histBtn) histBtn.textContent = `Histórico (${diceHistory.length})`;
+}
+
+function renderHomeView() {
+  const savedHtml = characters.length ? `
+    <div class="home-saved-list">
+      <div class="small-text" style="font-weight:800; text-transform:uppercase; margin-bottom:8px;">Suas Fichas Salvas (${characters.length})</div>
+      ${characters.map(ch => `
+        <div class="item-box" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <strong>${esc(ch.name)}</strong>
+            <div class="small-text">Nível ${ch.level} • ${esc(ch.origin)} • ${esc(formatSpecLabel(ch))}</div>
+          </div>
+          <button class="small cyan" onclick="openCharacter('${esc(ch.id)}')">Abrir Ficha</button>
+        </div>
+      `).join('')}
+    </div>
+  ` : '';
+
+  document.getElementById('homeView').innerHTML = `
+    <div class="home-screen">
+      <div class="home-card">
+        <span class="home-mark">F&amp;M v2.0</span>
+        <h1>Feiticeiros &amp; Maldições</h1>
+        <p>Ficha 100% automática baseada no Livro Básico v2.0 e Enciclopédia Amaldiçoada. Crie um personagem do zero ou importe uma ficha JSON / código compartilhado.</p>
+        <div class="home-actions">
+          <button class="primary" onclick="openWizard()">+ Criar Nova Ficha</button>
+          <button class="cyan" onclick="openImportOnlyScreen()">Importar Ficha</button>
+        </div>
+        ${savedHtml}
+      </div>
+    </div>
+  `;
+}
+
+function openCharacter(id) {
+  currentId = id;
+  viewMode = 'sheet';
+  renderApp();
+}
+
+function renderApp() {
+  renderHomeView();
+  if (!characters.length) {
+    currentId = null;
+    if (viewMode !== 'overlay') viewMode = 'home';
+    syncViewVisibility();
+    saveCharacters();
+    return;
+  }
+
+  if (viewMode === 'home') {
+    syncViewVisibility();
+    saveCharacters();
+    return;
+  }
+
+  if (viewMode === 'overlay') {
+    syncViewVisibility();
+    saveCharacters();
+    return;
+  }
+
+  const c = currentChar();
+  const calc = computeSheet(c);
+
+  c.pvCur = clamp(c.pvCur ?? calc.pvMax, 0, calc.pvMax);
+  c.peCur = clamp(c.peCur ?? calc.peMax, 0, calc.peMax);
+  c.integridadeCur = clamp(c.integridadeCur ?? calc.integridadeMax, 0, calc.integridadeMax);
+
+  const sel = document.getElementById('charSelect');
+  if (sel) {
+    sel.innerHTML = characters.map(ch =>
+      `<option value="${esc(ch.id)}" ${ch.id === c.id ? 'selected' : ''}>${esc(ch.name)} (Nív ${ch.level} • ${esc(formatSpecLabel(ch))})</option>`
+    ).join('');
+  }
+
+  renderTopbarState();
+  renderHero(c, calc);
+  renderConditionsBar(c);
+  renderAlerts(calc);
+  renderNavTabs(c, calc);
+  renderActivePage(c, calc);
+  syncViewVisibility();
+  saveCharacters();
+}
+
+function renderHero(c, calc) {
+  const pvPct = calc.pvMax ? Math.min(100, (c.pvCur / calc.pvMax) * 100) : 0;
+  const pePct = calc.peMax ? Math.min(100, (c.peCur / calc.peMax) * 100) : 0;
+  const intPct = calc.integridadeMax ? Math.min(100, (c.integridadeCur / calc.integridadeMax) * 100) : 0;
+  const peLabel = calc.isRestringido ? 'Pontos de Vigor' : 'Pontos de Energia (PE)';
+  const peClass = calc.isRestringido ? 'fill-vigor' : 'fill-pe';
+  const hasMulti = Array.isArray(c.multiclass) && c.multiclass.length > 0;
+  const specLabel = formatSpecLabel(c);
+  const pvTitle = (calc.derivedSources?.pvMax || []).join(' | ');
+  const peTitle = (calc.derivedSources?.peMax || []).join(' | ');
+  const multiStepperHtml = hasMulti ? `
+    <div style="grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:4px; border-top:1px solid rgba(255,255,255,0.08);">
+      ${(calc.ownedSpecs || [c.spec]).map(spName => {
+        const spLv = calc.specLevels?.[spName] || 1;
+        const shortSp = spName.replace('Especialista em ', 'Esp. ');
+        const spDef = SPECS[spName];
+        const tip = spDef ? `+${spDef.pvLv}+CON PV / +${spDef.peLv} ${spDef.isVigor ? 'Vigor' : 'PE'}${spDef.addTechAttrToPE ? ' (+Téc. 1×)' : ''} • ${spDef.hitDie}` : '';
+        return `<span class="pill cyan" style="display:inline-flex; align-items:center; gap:4px; padding:2px 6px;" title="${esc(tip)}">
+          <span>${esc(shortSp)} <b>${spLv}</b></span>
+          <button class="small" style="padding:0 5px; line-height:1.25;" onclick="adjustSpecLevel('${esc(spName)}', -1)">-</button>
+          <button class="small cyan" style="padding:0 5px; line-height:1.25;" onclick="adjustSpecLevel('${esc(spName)}', 1)">+</button>
+        </span>`;
+      }).join('')}
+      <button class="small" style="padding:2px 7px;" onclick="openMulticlassScreen()">+ Multiclasse</button>
+    </div>
+  ` : '';
+
+  document.getElementById('heroCard').innerHTML = `
+    <div class="identity-grid">
+      <div class="field id-span-2">
+        <label>Nome do Personagem</label>
+        <input type="text" value="${esc(c.name)}" oninput="setFieldLive('name', this.value)" />
+      </div>
+      <div class="field">
+        <label>${hasMulti ? 'Nível Total' : 'Nível'} • Maestria ${fmtSign(calc.maestria)}</label>
+        ${hasMulti
+          ? `<input type="text" readonly value="${calc.level} (via classes)" title="${esc(specLabel)}" style="opacity:0.9; cursor:pointer;" onclick="switchPage('habilidades')" />`
+          : `<input type="number" min="1" value="${calc.level}" onchange="setTotalOrPrimaryLevel(this.value)" />`}
+      </div>
+      <div class="field">
+        <label>Origem</label>
+        <select onchange="changeOrigin(this.value)">
+          ${Object.keys(ORIGINS).map(o => `<option value="${esc(o)}" ${c.origin === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Especialização${hasMulti ? ' (Principal)' : ''}</label>
+        <select onchange="changeSpec(this.value)">
+          ${Object.keys(SPECS).map(s => `<option value="${esc(s)}" ${c.spec === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+        </select>
+        ${!hasMulti ? `<div class="small-text" style="color:#7dd3fc; margin-top:2px; cursor:pointer;" onclick="openMulticlassScreen()">+ Adicionar Multiclasse</div>` : ''}
+      </div>
+      <div class="field">
+        <label>Grau</label>
+        <select onchange="setField('grade', this.value)">
+          ${['4º Grau', '3º Grau', '2º Grau', '1º Grau', 'Grau Especial'].map(g => `<option ${c.grade === g ? 'selected' : ''}>${g}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Jogador</label>
+        <input type="text" value="${esc(c.player || '')}" oninput="setFieldLive('player', this.value)" placeholder="Nome" />
+      </div>
+      <div class="field">
+        <label>Campanha</label>
+        <input type="text" value="${esc(c.campaign || '')}" oninput="setFieldLive('campaign', this.value)" placeholder="Campanha" />
+      </div>
+      <div class="field">
+        <label>XP (Próx: ${calc.nextLevelXP.toLocaleString('pt-BR')})</label>
+        <input type="number" min="0" value="${c.xp || 0}" onchange="setField('xp', Math.max(0,+this.value||0))" />
+      </div>
+      ${multiStepperHtml}
+    </div>
+
+    <div class="bars-col">
+      <div class="res-box" title="${esc(pvTitle)}">
+        <div class="res-head">
+          <span style="color:#fda4af;">Pontos de Vida (PV)</span>
+          <span><b>${c.pvCur}</b> / ${calc.pvMax}${c.pvTemp ? ` <span class="pill green">+${c.pvTemp} temp</span>` : ''}</span>
+        </div>
+        <div class="res-track"><div class="res-fill fill-pv" style="width:${pvPct}%"></div></div>
+        <div class="res-btns">
+          <div class="res-btns-left">
+            <button class="small" onclick="modRes('pvCur', -10)">-10</button>
+            <button class="small" onclick="modRes('pvCur', -5)">-5</button>
+            <button class="small" onclick="modRes('pvCur', -1)">-1</button>
+            <button class="small" onclick="modRes('pvCur', 1)">+1</button>
+            <button class="small" onclick="modRes('pvCur', 5)">+5</button>
+            <button class="small" onclick="modRes('pvCur', 10)">+10</button>
+            <button class="small cyan" onclick="fullRes('pvCur', ${calc.pvMax})">Cheio</button>
+          </div>
+          <div class="res-temp">Temp: <input type="number" min="0" value="${c.pvTemp || 0}" onchange="setField('pvTemp', Math.max(0,+this.value||0))" /></div>
+        </div>
+      </div>
+
+      <div class="res-box" title="${esc(peTitle)}">
+        <div class="res-head">
+          <span style="color:${calc.isRestringido ? '#6ee7b7' : '#7dd3fc'};">${peLabel}</span>
+          <span><b>${c.peCur}</b> / ${calc.peMax}${c.peTemp ? ` <span class="pill cyan">+${c.peTemp} temp</span>` : ''}</span>
+        </div>
+        <div class="res-track"><div class="res-fill ${peClass}" style="width:${pePct}%"></div></div>
+        <div class="res-btns">
+          <div class="res-btns-left">
+            <button class="small" onclick="modRes('peCur', -5)">-5</button>
+            <button class="small" onclick="modRes('peCur', -2)">-2</button>
+            <button class="small" onclick="modRes('peCur', -1)">-1</button>
+            <button class="small" onclick="modRes('peCur', 1)">+1</button>
+            <button class="small" onclick="modRes('peCur', 2)">+2</button>
+            <button class="small" onclick="modRes('peCur', 5)">+5</button>
+            <button class="small cyan" onclick="fullRes('peCur', ${calc.peMax})">Cheio</button>
+          </div>
+          <div class="res-temp">Temp: <input type="number" min="0" value="${c.peTemp || 0}" onchange="setField('peTemp', Math.max(0,+this.value||0))" /></div>
+        </div>
+      </div>
+
+      <div class="res-box">
+        <div class="res-head">
+          <span style="color:#fcd34d;">Integridade da Alma</span>
+          <span><b>${c.integridadeCur}</b> / ${calc.integridadeMax}${c.integridadeTemp ? ` <span class="pill gold">+${c.integridadeTemp} temp</span>` : ''}</span>
+        </div>
+        <div class="res-track"><div class="res-fill fill-soul" style="width:${intPct}%"></div></div>
+        <div class="res-btns">
+          <div class="res-btns-left">
+            <button class="small" onclick="modRes('integridadeCur', -10)">-10</button>
+            <button class="small" onclick="modRes('integridadeCur', -5)">-5</button>
+            <button class="small" onclick="modRes('integridadeCur', -1)">-1</button>
+            <button class="small" onclick="modRes('integridadeCur', 1)">+1</button>
+            <button class="small" onclick="modRes('integridadeCur', 5)">+5</button>
+            <button class="small cyan" onclick="fullRes('integridadeCur', ${calc.integridadeMax})">Cheio</button>
+          </div>
+          <div class="res-temp">Temp: <input type="number" min="0" value="${c.integridadeTemp || 0}" onchange="setField('integridadeTemp', Math.max(0,+this.value||0))" /></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="quick-stats">
+      <div class="q-stat" title="10 + Uniforme(${calc.ca.uniform}) + Escudo(${calc.ca.shield}) + DES(${fmtSign(calc.ca.dex)}) + Auto/Outros(${fmtSign(calc.ca.extra)})">
+        <div class="q-val cyan">${calc.ca.total}</div>
+        <div class="q-lbl">Defesa (CA)</div>
+        <div class="q-sub">Penalidade: ${calc.ca.penalty}${calc.rd ? ` • RD: ${calc.rd}` : ''}</div>
+      </div>
+      <div class="q-stat clickable" onclick="rollExpression('Iniciativa', '1d20${fmtSign(calc.iniciativa)}')" title="Clique para rolar Iniciativa">
+        <div class="q-val">${fmtSign(calc.iniciativa)}</div>
+        <div class="q-lbl">Iniciativa 🎲</div>
+        <div class="q-sub">DES ${fmtSign(calc.attrs.des.mod)}</div>
+      </div>
+      <div class="q-stat">
+        <div class="q-val">${calc.atencao}</div>
+        <div class="q-lbl">Atenção</div>
+        <div class="q-sub">10 + Percepção</div>
+      </div>
+      <div class="q-stat">
+        <div class="q-val">${calc.movimento}m</div>
+        <div class="q-lbl">Movimento</div>
+        <div class="q-sub">Base + Bônus</div>
+      </div>
+      <div class="q-stat">
+        <div class="q-val crimson">${calc.tech.cd}</div>
+        <div class="q-lbl">CD Técnica</div>
+        <div class="q-sub">Acerto ${fmtSign(calc.tech.attackBonus)}</div>
+      </div>
+      <div class="q-stat">
+        <div class="q-val gold">${calc.specCD}</div>
+        <div class="q-lbl">CD Espec.</div>
+        <div class="q-sub">${(c.specCDAttr || 'int').toUpperCase()}</div>
+      </div>
+    </div>
+    ${calc.domain?.active ? `
+      <div class="domain-banner">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;">
+          <strong style="color:#fecdd3;">⚡ DOMÍNIO ATIVO: ${esc(calc.domain.name || calc.domain.type)}</strong>
+          <span class="pill crimson">Rodada ${calc.domain.round}/${calc.domain.duration}</span>
+          ${c.technique?.domainAmpCD ? `<span class="pill cyan">+${calc.domain.tables.ampCD} CD</span>` : ''}
+          ${c.technique?.domainAmpDmg ? `<span class="pill gold">+${calc.domain.tables.ampDmg.dice}d +${calc.domain.tables.ampDmg.flat} Téc.</span>` : ''}
+          ${c.technique?.domainAmpIgnoreRD ? `<span class="pill">${esc(calc.domain.tables.ampIgnoreRD)}</span>` : ''}
+        </div>
+        <div class="btn-pair">
+          <button class="small cyan" onclick="advanceDomainRound()">Próx. Rodada</button>
+          ${c.technique?.domainEnvDmg ? `<button class="small gold" onclick="rollDomainEnvDamage()">Dano Amb. 🎲</button>` : ''}
+          <button class="small" onclick="rollDomainClash()">Confronto 🎲</button>
+          <button class="small danger" onclick="deactivateDomain()">Encerrar Domínio</button>
+        </div>
+      </div>
+    ` : (calc.domain?.burnout > 0 ? `
+      <div class="burnout-banner">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <strong style="color:#fde68a;">🔥 Exaustão de Técnica: ${calc.domain.burnout} turno(s)</strong>
+          <span class="small-text">Técnica travada após encerramento da expansão (LB p. 211).</span>
+        </div>
+        <div class="btn-pair">
+          <button class="small" onclick="stepDomainBurnout(-1)">-1 Turno</button>
+          <button class="small cyan" onclick="healDomainBurnout()">Curar (-2 PE/ER)</button>
+        </div>
+      </div>
+    ` : '')}
+  `;
+}
+
+function renderConditionsBar(c) {
+  const active = c.activeConditions || [];
+  const conds = window.CATALOG?.conditions || [];
+  document.getElementById('condBar').innerHTML = `
+    <span class="small-text" style="font-weight:700; margin-right:4px;">Condições Ativas:</span>
+    ${conds.map((cd, i) => {
+      const isOn = active.includes(cd.name);
+      return `<span class="cond-chip ${isOn ? 'active' : ''}" onclick="toggleConditionIdx(${i})" title="${esc(cd.desc)}">${esc(cd.name)}</span>`;
+    }).join('')}
+  `;
+}
+
+function renderAlerts(calc) {
+  const box = document.getElementById('alertStrip');
+  if (!calc.alerts.length) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'flex';
+  box.innerHTML = calc.alerts.map(a => `<span>⚠️ ${esc(a)}</span>`).join('');
+}
+
+function renderNavTabs(c, calc) {
+  const tabs = [
+    { id: 'combate', label: 'Combate & Atributos' },
+    { id: 'pericias', label: 'Perícias', badge: Object.values(calc.skills).filter(s => s.state !== 'none').length },
+    { id: 'habilidades', label: 'Habilidades & Talentos', badge: (c.talents?.length || 0) + (c.specAbilities?.length || 0) },
+    { id: 'tecnica', label: 'Perfil Amaldiçoado', badge: c.technique?.skills?.length || 0 },
+    { id: 'inventario', label: 'Inventário & Arsenal', badge: `${calc.espacosUsed}/${calc.espacosMax}` },
+    { id: 'shikigamis', label: 'Invocações', badge: c.shikigamis?.length || 0 },
+    { id: 'treinamentos', label: 'Treinamentos' },
+    { id: 'votos', label: 'Votos de Restrição', badge: `${calc.activeVotosCount}`, extraCls: 'votos-tab' },
+    { id: 'historia', label: 'Aparência & História' },
+    { id: 'compendio', label: 'Compêndio do Livro' }
+  ];
+  document.getElementById('pageNav').innerHTML = tabs.map(t =>
+    `<button class="nav-tab ${t.extraCls || ''} ${activePage === t.id ? 'active' : ''}" onclick="switchPage('${t.id}')">
+      ${esc(t.label)} ${t.badge !== undefined ? `<span class="badge">${esc(String(t.badge))}</span>` : ''}
+    </button>`
+  ).join('');
+}
+
+function switchPage(id) {
+  activePage = id;
+  renderApp();
+}
+
+function renderActivePage(c, calc) {
+  const el = document.getElementById('pageContent');
+  if (activePage === 'combate') el.innerHTML = renderPageCombate(c, calc);
+  else if (activePage === 'pericias') el.innerHTML = renderPagePericias(c, calc);
+  else if (activePage === 'habilidades') el.innerHTML = renderPageHabilidades(c, calc);
+  else if (activePage === 'tecnica') el.innerHTML = renderPageTecnica(c, calc);
+  else if (activePage === 'inventario') el.innerHTML = renderPageInventario(c, calc);
+  else if (activePage === 'shikigamis') el.innerHTML = renderPageShikigamis(c, calc);
+  else if (activePage === 'treinamentos') el.innerHTML = renderPageTreinamentos(c);
+  else if (activePage === 'votos') el.innerHTML = renderPageVotos(c, calc);
+  else if (activePage === 'historia') el.innerHTML = renderPageHistoria(c);
+  else if (activePage === 'compendio') el.innerHTML = renderPageCompendio();
+}
+
+function renderEffectBadges(effs) {
+  const badges = (effs || []).map(formatEffectBadge).filter(Boolean);
+  if (!badges.length) return '';
+  return `<div class="effect-badges">${badges.map(b => `<span class="pill green">${esc(b)}</span>`).join('')}</div>`;
+}
+
+// ---------------- PAGE 1: COMBATE & ATRIBUTOS ----------------
+function renderPageCombate(c, calc) {
+  const lvPtsLeft = calc.levelAttrBudget - calc.levelAttrSpent;
+  const attrsHtml = ATTRS.map(a => {
+    const at = calc.attrs[a.key];
+    return `
+      <div class="attr-card">
+        <div class="small-text" style="font-weight:800; letter-spacing:0.55px;">${a.name.toUpperCase()}</div>
+        <div class="attr-mod-btn" onclick="rollAttr('${a.key}')" title="Clique para rolar ${a.name}">${fmtSign(at.mod)}</div>
+        <div class="num" style="font-size:1.05rem; font-weight:800;">Total: ${at.total} <span class="small-text">(Ref. Lim ${at.cap})</span></div>
+        <div class="attr-inputs">
+          <div class="field" style="width:48px"><label>Base</label><input type="number" min="1" value="${at.base}" onchange="setBaseAttr('${a.key}', +this.value)" /></div>
+          <div class="field" style="width:48px"><label>Nív</label><input type="number" min="0" value="${at.levelBonus}" onchange="setLevelAttrUp('${a.key}', +this.value)" /></div>
+          <div class="field" style="width:48px"><label>Ext</label><input type="number" value="${at.manualBonus}" onchange="setManualAttr('${a.key}', +this.value)" /></div>
+        </div>
+        <div class="attr-breakdown" title="${esc(at.sources.join(' | '))}">${esc(at.sources.slice(0, 3).join(' • '))}${at.sources.length > 3 ? '…' : ''}</div>
+      </div>
+    `;
+  }).join('');
+
+  const hasUnarmed = (c.weapons || []).some(w => String(w.dmg || '').startsWith('Desarmado') || w.group === 'Pugilato');
+  const weaponsRows = (c.weapons || []).map((w, idx) => {
+    const r = computeWeaponRoll(w, c, calc);
+    const tip = [
+      `Atributo: ${r.attrKey.toUpperCase()}`,
+      `Auto: ${r.autoDmgFormula}`,
+      ...r.breakdown
+    ].filter(Boolean).join(' • ');
+    const cursedPills = (w.cursedProps || []).map(p => `<span class="pill cyan" style="font-size:0.65rem; padding:1px 5px;">${esc(p)}</span>`).join(' ');
+    const dmgHtml = r.dmgFormula === '-' ? '-' : `
+      <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+        <button class="small" onclick="rollWeaponDamage(${idx}, false)" title="${esc(tip)}">${esc(r.dmgFormula)}${r.secondaryDmgFormula ? ' (1M)' : ''}</button>
+        ${r.secondaryDmgFormula ? `<button class="small" onclick="rollWeaponDamage(${idx}, true)" title="Duas mãos • ${esc(tip)}">${esc(r.secondaryDmgFormula)} (2M)</button>` : ''}
+        ${r.isManual ? `<span class="pill gold" style="font-size:0.62rem; padding:1px 5px;" title="Auto seria: ${esc(r.autoDmgFormula)}">Manual</span>` : ''}
+      </div>
+    `;
+    return `
+      <tr>
+        <td><b class="detail-link" onclick="openDetailModal('weapon', ${idx})">${esc(w.name)} <span class="info-dot">ⓘ</span></b> ${w.equipped ? '<span class="pill cyan">Eq.</span>' : ''}</td>
+        <td><button class="small cyan" onclick="rollWeaponAttack(${idx})" title="${esc(tip)}">1d20${fmtSign(r.hitBonus)}</button></td>
+        <td>${dmgHtml}</td>
+        <td class="num">${r.crit}</td>
+        <td>${esc(w.type || '-')}</td>
+        <td class="small-text">${esc(w.props || '-')}${cursedPills ? `<div style="margin-top:2px; display:flex; gap:2px; flex-wrap:wrap;">${cursedPills}</div>` : ''}</td>
+        <td><button class="small" onclick="openWeaponEditor(${idx})" title="Editar arma / Dano Manual">✏️</button></td>
+      </tr>
+    `;
+  }).join('');
+
+  const wb = calc.weaponBonuses || {};
+  const wbSummary = [
+    wb.allDice ? `${fmtSign(wb.allDice)} dado(s) dano (geral)` : '',
+    wb.weaponDice ? `${fmtSign(wb.weaponDice)} dado(s) arma` : '',
+    wb.techDmgDice ? `${fmtSign(wb.techDmgDice)} dado(s) técnica` : '',
+    wb.techDmgFlat ? `${fmtSign(wb.techDmgFlat)} dano fixo téc.` : '',
+    wb.unarmedDice ? `${fmtSign(wb.unarmedDice)} dado(s) desarmado` : '',
+    wb.dieSteps ? `${fmtSign(wb.dieSteps)} passo(s) dado` : '',
+    wb.extraDiceTerms?.length ? `+${wb.extraDiceTerms.join(' +')} extra` : '',
+    wb.allDmg ? `${fmtSign(wb.allDmg)} dano fixo` : '',
+    wb.allHit ? `${fmtSign(wb.allHit)} acerto` : '',
+    wb.critBonus ? `Crit ${fmtSign(-wb.critBonus)}` : ''
+  ].filter(Boolean);
+
+  return `
+    <div class="grid-main">
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card">
+          <div class="card-title">
+            <span>Atributos</span>
+            <span class="pill ${lvPtsLeft >= 0 ? 'cyan' : 'gold'}">Pts Nível: ${calc.levelAttrSpent} / Ref. ${calc.levelAttrBudget}</span>
+          </div>
+          <div class="attrs-grid">${attrsHtml}</div>
+          <div class="small-text" style="margin-top:8px;">Ref.: a cada 4 níveis você ganha +2 pontos de atributo (p. 52). Clique no modificador para rolar.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Classe de Armadura &amp; Derivados</div>
+          <div class="grid-2" style="gap:8px; margin-bottom:10px;">
+            <div class="item-box" style="margin:0">
+              <div class="small-text" style="font-weight:700; margin-bottom:4px;">Breakdown CA (${calc.ca.total}) • RD: <b>${calc.rd}</b></div>
+              <div class="muted" style="font-size:0.76rem; line-height:1.5;">
+                Natural: 10<br/>Uniforme: +${calc.ca.uniform}<br/>Escudo: +${calc.ca.shield}<br/>
+                Destreza: ${fmtSign(calc.ca.dex)}<br/>Auto/Talentos: ${fmtSign(calc.ca.extra - parseInt(c.caExtraManual || 0, 10))}<br/>
+                <b>RD Total:</b> ${calc.rd} ${parseInt(c.rdManual || 0, 10) ? `(Auto ${calc.rd - parseInt(c.rdManual || 0, 10)} + Manual ${parseInt(c.rdManual || 0, 10)})` : ''}
+              </div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="field"><label>CA Outros (Manual)</label><input type="number" value="${c.caExtraManual || 0}" onchange="setField('caExtraManual', +this.value||0)" /></div>
+              <div class="field"><label>RD Outros (Manual)</label><input type="number" value="${c.rdManual || 0}" onchange="setField('rdManual', +this.value||0)" /></div>
+              <div class="field"><label>Iniciativa Outros</label><input type="number" value="${c.iniciativaManual || 0}" onchange="setField('iniciativaManual', +this.value||0)" /></div>
+              <div class="field"><label>Movimento Outros (m)</label><input type="number" step="1.5" value="${c.movimentoManual || 0}" onchange="setField('movimentoManual', +this.value||0)" /></div>
+            </div>
+          </div>
+
+          <div class="item-box" style="margin:0 0 10px;">
+            <div class="small-text" style="font-weight:700; margin-bottom:5px;">Progressão de PV (${calc.pvMax}) &amp; ${calc.isRestringido ? 'Vigor' : 'PE'} (${calc.peMax})</div>
+            <div class="muted" style="font-size:0.74rem; line-height:1.45; margin-bottom:7px;">
+              <b>PV:</b> ${esc((calc.derivedSources.pvMax || []).join(' • ') || `${calc.pvMax}`)}<br/>
+              <b>${calc.isRestringido ? 'Vigor' : 'PE'}:</b> ${esc((calc.derivedSources.peMax || []).join(' • ') || `${calc.peMax}`)}
+            </div>
+            <div class="grid-2" style="gap:6px;">
+              <div class="field"><label>PV Outros (Manual)</label><input type="number" value="${c.pvManual || 0}" onchange="setField('pvManual', +this.value||0)" /></div>
+              <div class="field"><label>${calc.isRestringido ? 'Vigor' : 'PE'} Outros (Manual)</label><input type="number" value="${c.peManual || 0}" onchange="setField('peManual', +this.value||0)" /></div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:8px;">
+            <div class="item-box" style="margin:0">
+              <div class="small-text" style="font-weight:700; margin-bottom:6px;">Testes de Morte</div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span class="small-text">Sucessos:</span>
+                <span>${[0, 1, 2].map(i => `<input type="checkbox" ${c.deathSaves?.success?.[i] ? 'checked' : ''} onchange="toggleDeathSave('success',${i})" />`).join(' ')}</span>
+              </div>
+              <div style="display:flex; justify-content:space-between;">
+                <span class="small-text">Fracassos:</span>
+                <span>${[0, 1, 2].map(i => `<input type="checkbox" ${c.deathSaves?.fail?.[i] ? 'checked' : ''} onchange="toggleDeathSave('fail',${i})" />`).join(' ')}</span>
+              </div>
+            </div>
+            <div class="item-box" style="margin:0">
+              <div class="small-text" style="font-weight:700; margin-bottom:6px;">Dados de Vida</div>
+              ${['d12', 'd10', 'd8'].map(d => {
+                const max = calc.hitDice[d];
+                const spent = c.hitDiceSpent?.[d] || 0;
+                const avail = Math.max(0, max - spent);
+                return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; margin-bottom:3px;">
+                  <span><b>${d}</b>: ${avail}/${max}</span>
+                  ${max > 0 ? `<button class="small" onclick="spendHitDie('${d}')">Rolar 1${d}</button>` : '<span class="small-text">—</span>'}
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card">
+          <div class="card-title" style="flex-wrap:wrap; gap:6px;">
+            <span>Registro Rápido de Armas &amp; Ataques</span>
+            <div class="btn-pair">
+              <button class="small cyan" onclick="openCatalogModal('weapons')">+ Do Livro</button>
+              <button class="small primary" onclick="openWeaponEditor(null)">+ Criar Arma</button>
+              ${!hasUnarmed ? `<button class="small" onclick="addUnarmedWeapon()">+ Punhos</button>` : ''}
+              <button class="small" onclick="switchPage('inventario')">Gerenciar Arsenal</button>
+            </div>
+          </div>
+          ${wbSummary.length ? `<div class="item-box" style="margin:0 0 8px; padding:6px 10px; border-color:rgba(16,185,129,0.4);"><div class="small-text"><b style="color:#6ee7b7;">Bônus Ativos de Combate:</b> ${esc(wbSummary.join(' • '))}${wb.sources?.length ? ` <span style="opacity:0.8;">(${esc(wb.sources.join(' | '))})</span>` : ''}</div></div>` : ''}
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead><tr><th>Arma</th><th>Acerto</th><th>Dano</th><th>Crit</th><th>Tipo</th><th>Propriedades</th><th></th></tr></thead>
+              <tbody>${weaponsRows || '<tr><td colspan="7" class="muted">Nenhuma arma cadastrada. Adicione acima ou em Inventário &amp; Arsenal.</td></tr>'}</tbody>
+            </table>
+          </div>
+          ${!wbSummary.length && wb.sources?.length ? `<div class="small-text" style="margin-top:6px;"><b>Bônus automáticos de combate:</b> ${esc(wb.sources.join(' • '))}</div>` : ''}
+        </div>
+
+        <div class="card">
+          <div class="card-title">Testes de Resistência &amp; Perícias Principais</div>
+          <div class="skills-cols">
+            ${['Fortitude', 'Reflexos', 'Vontade', 'Astúcia', 'Luta', 'Pontaria', 'Feitiçaria', 'Percepção'].map(name => renderSkillRow(calc.skills[name])).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Maestrias &amp; Características Gerais</div>
+          <div class="grid-2">
+            <div class="field"><label>Maestrias (Armas, Escudos, Kits)</label><textarea oninput="setFieldLive('maestriasNote', this.value)">${esc(c.maestriasNote || calc.specDef.equipMaestrias)}</textarea></div>
+            <div class="field"><label>Características &amp; Anotações de Combate</label><textarea oninput="setFieldLive('caracteristicasNote', this.value)" placeholder="Resistências, sentidos, passivas...">${esc(c.caracteristicasNote || '')}</textarea></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- PAGE 2: PERÍCIAS ----------------
+function renderSkillRow(sk) {
+  const idx = SKILLS_DEF.findIndex(s => s.name === sk.rawName);
+  const badge = sk.state === 'especialista' ? 'E' : sk.state === 'maestria' ? 'T' : '—';
+  const cls = sk.state === 'especialista' ? 'especialista' : sk.state === 'maestria' ? 'maestria' : '';
+  return `
+    <div class="skill-row ${sk.isTR ? 'tr-skill' : ''}" title="${esc(sk.sources.join(' | '))}">
+      <div class="skill-left">
+        <button class="small skill-state-btn ${cls}" onclick="cycleSkillStateIdx(${idx})" title="Alternar: Não Treinado → T (Maestria) → E (Especialista)">${badge}</button>
+        <div style="min-width:0;">
+          <div style="font-size:0.83rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            ${esc(sk.name)} ${sk.isTR ? '<span class="pill crimson" style="font-size:0.6rem; padding:1px 5px;">TR</span>' : ''}
+          </div>
+          <div class="small-text">${sk.attr.toUpperCase()} (${fmtSign(sk.attrMod)}) • ½Nív +${sk.halfLevel}${sk.autoB ? ` • Auto ${fmtSign(sk.autoB)}` : ''}${sk.pen ? ` • Pen ${sk.pen}` : ''}</div>
+        </div>
+      </div>
+      <div class="skill-right">
+        <input class="skill-outros" type="number" value="${sk.outros}" title="Bônus Manual / Outros" onchange="setSkillOutrosIdx(${idx}, +this.value||0)" />
+        <div class="skill-roll" onclick="rollSkillIdx(${idx})">${fmtSign(sk.total)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPagePericias(c, calc) {
+  return `
+    <div class="card">
+      <div class="card-title">
+        <span>Todas as Perícias (28 Perícias da Ficha v2.0)</span>
+        <span class="small-text">Modificador + ⌊Nível/2⌋ (+${calc.halfLevel}) + Maestria (+${calc.maestria}) + Especialista (+${Math.floor(calc.maestria / 2)})</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; align-items:center;">
+        <span class="pill crimson">Especialização: ${esc(calc.specDef.fixedSkills.join(', '))} (${esc(calc.specDef.skillChoicesHint)})</span>
+        <button class="small cyan" onclick="applySpecSkills()">Aplicar Maestrias Fixas</button>
+        <div style="display:flex; align-items:center; gap:6px; margin-left:auto; flex-wrap:wrap;">
+          <span class="small-text">Perícias extras (p. 305):</span>
+          <select style="width:auto;" onchange="setField('skillExtraSourceAttr', this.value)">
+            <option value="int" ${c.skillExtraSourceAttr !== 'sab' ? 'selected' : ''}>INT (${fmtSign(calc.attrs.int.mod)})</option>
+            <option value="sab" ${c.skillExtraSourceAttr === 'sab' ? 'selected' : ''}>SAB (${fmtSign(calc.attrs.sab.mod)})</option>
+          </select>
+          <span class="pill green">+${calc.extraSkillsFromAttr} maestrias livres</span>
+        </div>
+      </div>
+      <div class="skills-cols">${Object.values(calc.skills).map(renderSkillRow).join('')}</div>
+      <div style="margin-top:14px;" class="grid-3">
+        <div class="field"><label>Nome do Ofício 2</label><input type="text" value="${esc(c.customSkillNames?.oficio2 || 'Ofício (Ferreiro)')}" oninput="setCustomSkillName('oficio2', this.value)" /></div>
+        <div class="field"><label>Nome do Ofício 3</label><input type="text" value="${esc(c.customSkillNames?.oficio3 || 'Ofício (Canalizador)')}" oninput="setCustomSkillName('oficio3', this.value)" /></div>
+        <div class="field"><label>Nome do Ofício 4</label><input type="text" value="${esc(c.customSkillNames?.oficio4 || 'Ofício (Alquimista)')}" oninput="setCustomSkillName('oficio4', this.value)" /></div>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- PAGE 3: HABILIDADES & TALENTOS ----------------
+function renderPageHabilidades(c, calc) {
+  const origDef = ORIGINS[c.origin] || ORIGINS['Inato'];
+  const oc = c.originChoices || {};
+
+  let origConfigHtml = `<p class="muted" style="margin-top:0">${esc(origDef.summary)}</p>`;
+  if (origDef.attrMode === 'pick2and1') {
+    origConfigHtml += `
+      <div class="grid-2" style="margin-bottom:8px;">
+        <div class="field"><label>Bônus +2 em:</label><select onchange="setOriginChoice('attrPlus2', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${oc.attrPlus2 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+        <div class="field"><label>Bônus +1 em:</label><select onchange="setOriginChoice('attrPlus1', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${oc.attrPlus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+      </div>
+    `;
+  } else if (origDef.attrMode === 'clan') {
+    const clanDef = CLANS[c.clan] || CLANS['Clã Gojo'];
+    const pair = clanDef.attrPair || ATTRS.map(a => a.key);
+    origConfigHtml += `
+      <div class="grid-3" style="margin-bottom:8px;">
+        <div class="field"><label>Clã Herdado</label><select onchange="setField('clan', this.value)">${Object.keys(CLANS).map(cl => `<option ${c.clan === cl ? 'selected' : ''}>${cl}</option>`).join('')}</select></div>
+        <div class="field"><label>Bônus +2 Clã</label><select onchange="setOriginChoice('attrPlus2', this.value)">${pair.map(k => `<option value="${k}" ${oc.attrPlus2 === k ? 'selected' : ''}>${k.toUpperCase()}</option>`).join('')}</select></div>
+        ${!clanDef.attrPair
+          ? `<div class="field"><label>Bônus +1 Clã</label><select onchange="setOriginChoice('attrPlus1', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${oc.attrPlus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>`
+          : `<div class="field"><label>Bônus +1 Clã</label><input type="text" disabled value="${(pair.find(x => x !== (oc.attrPlus2 || pair[0])) || '').toUpperCase()}" /></div>`}
+      </div>
+      <div class="small-text">${esc(clanDef.desc)}</div>
+    `;
+  } else if (origDef.attrMode === 'restringido') {
+    origConfigHtml += `
+      <div class="grid-3" style="margin-bottom:8px;">
+        <div class="field"><label>+Extra FOR (Ref. 0–2)</label><input type="number" min="0" value="${oc.restringidoPlus?.for ?? 1}" onchange="setRestringidoPlus('for', +this.value)" /></div>
+        <div class="field"><label>+Extra DES (Ref. 0–2)</label><input type="number" min="0" value="${oc.restringidoPlus?.des ?? 1}" onchange="setRestringidoPlus('des', +this.value)" /></div>
+        <div class="field"><label>+Extra CON (Ref. 0–2)</label><input type="number" min="0" value="${oc.restringidoPlus?.con ?? 0}" onchange="setRestringidoPlus('con', +this.value)" /></div>
+      </div>
+    `;
+  } else if (origDef.attrMode === 'pick4') {
+    const used = ATTRS.reduce((s, a) => s + (oc.pick4?.[a.key] || 0), 0);
+    origConfigHtml += `
+      <div class="small-text" style="margin-bottom:6px;">Ref. do livro: 4 pontos (máx +3 no mesmo atributo) — Usados: <b>${used}</b> / Ref. 4</div>
+      <div class="grid-3" style="gap:6px; margin-bottom:8px;">
+        ${ATTRS.map(a => `<div class="field"><label>${a.short}</label><input type="number" min="0" value="${oc.pick4?.[a.key] || 0}" onchange="setPickMap('pick4', '${a.key}', Math.max(0,+this.value||0))" /></div>`).join('')}
+      </div>
+      <div class="item-box" style="margin:6px 0 0;"><div class="small-text"><b>Empenho Implacável (p. 39):</b> Nív 1: +1 talento/aptidão • Nív 3: +1 em 3 perícias • Nív 6/15/19: +1 hab. espec. • Nív 10/19: +1 talento/aptidão • Nív 13: +2 em 2 perícias • Nív 17: +3 em 2 perícias.</div></div>
+    `;
+  } else if (origDef.attrMode === 'pick2') {
+    const used = ATTRS.reduce((s, a) => s + (oc.pick2?.[a.key] || 0), 0);
+    origConfigHtml += `
+      <div class="small-text" style="margin-bottom:6px;">Ref. do livro: 2 pontos entre seus atributos — Usados: <b>${used}</b> / Ref. 2</div>
+      <div class="grid-3" style="gap:6px;">
+        ${ATTRS.map(a => `<div class="field"><label>${a.short}</label><input type="number" min="0" value="${oc.pick2?.[a.key] || 0}" onchange="setPickMap('pick2', '${a.key}', Math.max(0,+this.value||0))" /></div>`).join('')}
+      </div>
+    `;
+  }
+
+  if (c.origin === 'Derivado') {
+    const maxUps = Math.floor(calc.level / 4);
+    const curUps = oc.derivadoCapUps || [];
+    origConfigHtml += `
+      <div class="item-box" style="margin-top:8px;">
+        <div class="small-text" style="margin-bottom:6px;"><b>Desenvolvimento Inesperado:</b> +2 no limite natural a cada 4 níveis (Ref. ${curUps.length}/${maxUps})</div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+          ${curUps.map((k, i) => `<span class="pill cyan" style="cursor:pointer;" onclick="removeDerivadoCap(${i})">${k.toUpperCase()} (+2 Lim) ✕</span>`).join('')}
+          <select style="width:auto;" onchange="if(this.value){addDerivadoCap(this.value); this.value='';}"><option value="">+ Aumentar limite...</option>${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select>
+        </div>
+      </div>
+    `;
+  }
+  if (c.origin === 'Feto Amaldiçoado Híbrido') {
+    const list = oc.anatomies || [];
+    origConfigHtml += `
+      <div class="item-box" style="margin-top:8px;">
+        <div class="item-top">
+          <span class="small-text"><b>Características de Anatomia (Ref. ${list.length}/${calc.maxAnatomies})</b></span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('anatomies')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('anatomy', null)">+ Criar</button>
+          </div>
+        </div>
+        ${list.map((an, i) => {
+          const effs = resolveItemEffects('anatomy', an, c.spec);
+          const isOn = an.active !== false;
+          return `
+            <div class="item-box ${isOn ? '' : 'inactive-item'}" style="margin:6px 0 0; padding:8px;">
+              <div class="item-top" style="margin-bottom:2px;">
+                <strong class="detail-link" onclick="openDetailModal('anatomy', ${i})">${esc(an.name)} <span class="info-dot">ⓘ</span></strong>${an.choice ? ` <span class="pill cyan">${esc(an.choice)}</span>` : ''}
+                <div class="btn-pair">
+                  ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('anatomy', ${i})">${isOn ? 'Ativo' : 'Inativo'}</button>` : ''}
+                  <button class="small" onclick="openUniversalEditor('anatomy', ${i})">Editar</button>
+                  <button class="small danger" onclick="removeAnatomy(${i})">✕</button>
+                </div>
+              </div>
+              ${renderEffectBadges(effs)}
+            </div>
+          `;
+        }).join('') || '<div class="small-text">Nenhuma selecionada.</div>'}
+      </div>
+    `;
+  }
+  if (c.origin === 'Restringido') {
+    const list = oc.dadivas || [];
+    origConfigHtml += `
+      <div class="item-box" style="margin-top:8px;">
+        <div class="item-top">
+          <span class="small-text"><b>Dádivas do Céu (Ref. ${list.length}/${calc.maxDadivas})</b> — ref. nív 4, 8, 12, 16, 20</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('dadivas')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('dadiva', null)">+ Criar</button>
+          </div>
+        </div>
+        ${list.map((d, i) => {
+          const effs = resolveItemEffects('dadiva', d, c.spec);
+          const isOn = d.active !== false;
+          return `
+            <div class="item-box ${isOn ? '' : 'inactive-item'}" style="margin:6px 0 0; padding:8px;">
+              <div class="item-top" style="margin-bottom:2px;">
+                <strong class="detail-link" onclick="openDetailModal('dadiva', ${i})">${esc(d.name)} <span class="info-dot">ⓘ</span></strong>
+                <div class="btn-pair">
+                  ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('dadiva', ${i})">${isOn ? 'Ativo' : 'Inativo'}</button>` : ''}
+                  <button class="small" onclick="openUniversalEditor('dadiva', ${i})">Editar</button>
+                  <button class="small danger" onclick="removeDadiva(${i})">✕</button>
+                </div>
+              </div>
+              ${renderEffectBadges(effs)}
+            </div>
+          `;
+        }).join('') || '<div class="small-text">Nenhuma Dádiva do Céu selecionada ainda.</div>'}
+      </div>
+    `;
+  }
+
+  const ownedSpecs = calc.ownedSpecs || [c.spec];
+  const specLevels = calc.specLevels || { [c.spec]: calc.level };
+  const hasMulti = Array.isArray(c.multiclass) && c.multiclass.length > 0;
+  const unionCdAttrs = [];
+  ownedSpecs.forEach(spName => {
+    (SPECS[spName]?.cdAttrs || []).forEach(k => { if (!unionCdAttrs.includes(k)) unionCdAttrs.push(k); });
+  });
+  if (!unionCdAttrs.length) unionCdAttrs.push('int');
+
+  const spProg = calc.specProgression || {};
+  let specExtraHtml = '';
+  if (ownedSpecs.includes('Especialista em Combate')) {
+    const combLv = specLevels['Especialista em Combate'] || 1;
+    const styleSlotsRef = Math.max(1, spProg.combatStyleSlots || 1);
+    const savedStyles = Array.isArray(oc.combatStyles) && oc.combatStyles.length
+      ? oc.combatStyles
+      : (oc.combatStyle ? [oc.combatStyle] : ['']);
+    const slotCount = Math.max(styleSlotsRef, savedStyles.length);
+    const slotLabels = (i) => {
+      if (i === 0) return '1º Estilo (Nív 1)';
+      if (i === 1) return '2º Estilo (Nív 6)';
+      if (i === 2) return '3º Estilo (Nív 12)';
+      return `${i + 1}º Estilo (Extra)`;
+    };
+    const stylesSelectHtml = Array.from({ length: slotCount }, (_, i) => {
+      const curVal = savedStyles[i] || '';
+      const defIdx = COMBAT_STYLES_DEF.findIndex(s => s.name === curVal);
+      const def = defIdx >= 0 ? COMBAT_STYLES_DEF[defIdx] : null;
+      const badgeTxt = def ? def.badge(spProg.styleScale || 0) : '';
+      return `
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:5px;">
+          <span class="small-text" style="min-width:118px;"><b>${slotLabels(i)}:</b></span>
+          <select style="flex:1; min-width:160px;" onchange="setCombatStyleSlot(${i}, this.value)">
+            <option value="">— Escolher Estilo —</option>
+            ${COMBAT_STYLES_DEF.map(s => `<option value="${esc(s.name)}" ${curVal === s.name ? 'selected' : ''}>${esc(s.name)} (${esc(s.badge(spProg.styleScale || 0))})</option>`).join('')}
+          </select>
+          ${badgeTxt ? `<span class="pill green" style="cursor:pointer;" onclick="openDetailModal('combatStyle', ${defIdx})" title="Clique para ver detalhes">${esc(badgeTxt)} ⓘ</span>` : ''}
+          ${i >= styleSlotsRef ? `<button class="small danger" onclick="removeCombatStyleSlot(${i})" title="Remover estilo extra">✕</button>` : ''}
+        </div>
+      `;
+    }).join('');
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0;">
+        <div class="item-top" style="margin-bottom:4px;">
+          <span class="small-text"><b>Estilos de Combate (Esp. Combate ${combLv} • escala Nív. Pers. ${calc.level})</b> • Ref. ${styleSlotsRef} slot(s)</span>
+          <button class="small cyan" onclick="addExtraCombatStyle()">+ Estilo Extra</button>
+        </div>
+        ${stylesSelectHtml}
+        <div class="small-text" style="margin-top:6px;"><b>Arte do Combate:</b> Pontos de Preparo <b>${spProg.preparoMax || 0}</b> (Nív. Esp. Combate + M) • Execução Silenciosa <b>+${esc(spProg.execSilenciosaDice || '1d8')}</b> (Nív. Pers.)</div>
+      </div>
+    `;
+  }
+  if (ownedSpecs.includes('Especialista em Técnica')) {
+    const tecLv = specLevels['Especialista em Técnica'] || 1;
+    const fundList = Array.isArray(oc.fundamentos) ? oc.fundamentos : [];
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0;">
+        <div class="small-text" style="margin-bottom:4px;"><b>Domínio dos Fundamentos (Esp. Técnica ${tecLv})</b> • Selecionadas: <b>${fundList.length}</b> / Ref. ${spProg.fundamentoSlots || 2}</div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+          ${FUNDAMENTOS_DEF.map((f, fi) => {
+            const isOn = fundList.includes(f.name);
+            return `<span class="prop-chip-wrap"><span class="cond-chip ${isOn ? 'active' : ''}" onclick="toggleFundamento('${esc(f.name)}')" title="${esc(f.cost + ' • ' + f.desc)}">${esc(f.name)} (${esc(f.cost)})</span><span class="info-dot" onclick="openDetailModal('fundamento', ${fi})" title="Ver detalhes">ⓘ</span></span>`;
+          }).join('')}
+        </div>
+        <div class="field"><label>Foco Amaldiçoado (Ref. Nív 10)</label>
+          <select onchange="setOriginChoice('focoAmaldicoado', this.value)"><option value="">Nenhum</option>${['Destruição', 'Economia', 'Refino'].map(s => `<option ${oc.focoAmaldicoado === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        </div>
+        ${tecLv >= 20 ? `<div class="small-text" style="margin-top:5px;"><span class="pill gold">O Honrado Ativo</span> +5 CD, +5 Acerto Téc. e ½ custo em habilidades Nív 1–3.</div>` : ''}
+      </div>
+    `;
+  }
+  if (ownedSpecs.includes('Lutador')) {
+    const lutLv = specLevels['Lutador'] || 1;
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0;">
+        <div class="small-text"><b>Progressão Lutador (${lutLv} • Nív. Pers. ${calc.level}):</b> Desarmado <b>${esc(spProg.lutUnarmedDie || '1d6')}</b> • Reflexo Evasivo (Nív. Lutador): <b>RD ${lutLv >= 2 ? Math.floor(lutLv / 2) : 0}</b> • Manobras: Ref. <b>${spProg.lutManobras || 2}</b></div>
+      </div>
+    `;
+  }
+  if (ownedSpecs.includes('Controlador')) {
+    const ctrlLv = specLevels['Controlador'] || 1;
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0;">
+        <div class="small-text" style="margin-bottom:6px;"><b>Progressão Controlador (${ctrlLv}):</b> Ativas: <b>${spProg.ctrlActiveMax || 2}</b> • Comandos/ação: <b>${spProg.ctrlCmdMax || 1}</b> • Grau Efetivo (Multiclasse): <b>Nív ${spProg.ctrlEffectiveLv || ctrlLv}</b></div>
+        <div class="field"><label>Apogeu (Ref. Nív 10)</label>
+          <select onchange="setOriginChoice('controladorApogeu', this.value)"><option value="">Nenhum</option>${['Controle Concentrado', 'Controle Disperso', 'Controle Sintonizado'].map(s => `<option ${oc.controladorApogeu === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        </div>
+      </div>
+    `;
+  }
+  if (ownedSpecs.includes('Suporte')) {
+    const supLv = specLevels['Suporte'] || 1;
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div class="small-text"><b>Progressão Suporte (${supLv} • Nív. Pers. ${calc.level}):</b> Cura <b>${esc(spProg.supHealFormula || '2d6')}</b>${spProg.supInspBonus ? ` • Presença Inspiradora <b>+${spProg.supInspBonus}</b>` : ''}${spProg.supMedInfalivelUses ? ` • Med. Infalível <b>${spProg.supMedInfalivelUses}×</b>` : ''}</div>
+        <button class="small success" onclick="rollExpression('Cura: Suporte em Combate', '${esc(spProg.supHealFormula || '2d6')}', 'normal')">Rolar Cura 🎲</button>
+      </div>
+    `;
+  }
+  if (ownedSpecs.includes('Restringido')) {
+    const restLv = specLevels['Restringido'] || 1;
+    specExtraHtml += `
+      <div class="item-box" style="margin:8px 0 0;">
+        <div class="field"><label>Atributo Extra na CA (Restrito pelos Céus — máx Nív. Pers. ${calc.level})</label>
+          <select onchange="setOriginChoice('restringidoCAAttr', this.value)"><option value="con" ${oc.restringidoCAAttr === 'con' ? 'selected' : ''}>Constituição</option><option value="for" ${oc.restringidoCAAttr === 'for' ? 'selected' : ''}>Força</option></select>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">
+          ${spProg.restSneakDice ? `<button class="small crimson" onclick="rollExpression('Ataque Furtivo', '${esc(spProg.restSneakDice)}', 'normal')">Ataque Furtivo ${esc(spProg.restSneakDice)} 🎲</button>` : '<span class="small-text">Ataque Furtivo libera no Nív 2.</span>'}
+          ${restLv >= 10 ? `<span class="pill gold">Restrição Definitiva: +1 passo dado &amp; +3m mov</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  const fmtSpecGain = (spDef) => spDef
+    ? `+${spDef.pvLv}+CON PV / +${spDef.peLv} ${spDef.isVigor ? 'Vigor' : 'PE'}${spDef.addTechAttrToPE ? ' (+Téc.)' : ''} • ${spDef.hitDie}`
+    : '';
+  const multiclassHtml = `
+    <div class="item-box" style="margin-bottom:8px;">
+      <div class="item-top" style="margin-bottom:6px;">
+        <span class="small-text"><b>Especialização Principal &amp; Multiclasse</b> (Nív Total: <b>${calc.level}</b>)</span>
+        <button class="small primary" onclick="openMulticlassScreen()">+ Adicionar Multiclasse</button>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:${hasMulti ? '6px' : '0'};">
+        <select style="flex:1; min-width:160px;" onchange="changeSpec(this.value)">
+          ${Object.keys(SPECS).map(s => `<option value="${esc(s)}" ${c.spec === s ? 'selected' : ''}>${esc(s)} (Principal)</option>`).join('')}
+        </select>
+        <div style="display:flex; align-items:center; gap:3px;">
+          <button class="small" onclick="adjustSpecLevel('${esc(c.spec)}', -1)" title="-1 nível em ${esc(c.spec)}">-</button>
+          <input type="number" min="1" style="width:50px; padding:4px; text-align:center;" value="${hasMulti ? (specLevels[c.spec] || 1) : calc.level}" onchange="${hasMulti ? 'setPrimarySpecLevel(this.value)' : 'setTotalOrPrimaryLevel(this.value)'}" />
+          <button class="small cyan" onclick="adjustSpecLevel('${esc(c.spec)}', 1)" title="+1 nível em ${esc(c.spec)}">+</button>
+        </div>
+        <span class="pill">${fmtSpecGain(SPECS[c.spec])}</span>
+      </div>
+      ${(c.multiclass || []).map((mc, mi) => {
+        const spDef = SPECS[mc.spec];
+        return `
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="flex:1; min-width:140px;">
+              <b>${esc(mc.spec)}</b>
+              ${spDef ? `<span class="pill" style="margin-left:4px;">${fmtSpecGain(spDef)}</span>` : ''}
+            </div>
+            <div style="display:flex; align-items:center; gap:3px;">
+              <button class="small" onclick="adjustSpecLevel('${esc(mc.spec)}', -1)" title="-1 nível em ${esc(mc.spec)}">-</button>
+              <input type="number" min="1" style="width:50px; padding:4px; text-align:center;" value="${mc.level || 1}" onchange="setMulticlassLevel(${mi}, this.value)" />
+              <button class="small cyan" onclick="adjustSpecLevel('${esc(mc.spec)}', 1)" title="+1 nível em ${esc(mc.spec)}">+</button>
+            </div>
+            <button class="small danger" onclick="removeMulticlass(${mi})" title="Remover multiclasse">✕</button>
+          </div>
+        `;
+      }).join('')}
+      ${hasMulti ? `<div class="small-text" style="margin-top:6px;">Multiclasse (p. 53): clique em <b>+</b> na classe desejada para subir PV, PE e Dados de Vida daquela classe específica (mod. de atributo de técnica soma apenas 1×, p. 52).</div>` : ''}
+    </div>
+  `;
+
+  const baseSpecHtml = ownedSpecs.map(spName => {
+    const spDef = SPECS[spName];
+    if (!spDef) return '';
+    const spLv = specLevels[spName] || 1;
+    const header = ownedSpecs.length > 1
+      ? `<div class="small-text" style="font-weight:800; color:#7dd3fc; margin:8px 0 4px;">${esc(spName)} (Nível ${spLv})</div>`
+      : '';
+    const rows = spDef.baseAbilities.map((ba, baIdx) => {
+      const unlocked = spLv >= ba.minLv;
+      return `
+        <div class="item-box">
+          <div class="item-top"><strong class="detail-link" onclick="openDetailModal('baseAbility', '${esc(spName)}', ${baIdx})">${esc(ba.name)} <span class="info-dot">ⓘ</span></strong><span class="pill ${unlocked ? 'green' : 'cyan'}">${unlocked ? `Nível ${ba.minLv} ✓` : `Ref. Nível ${ba.minLv}`}</span></div>
+          <div class="muted">${esc(ba.desc)}</div>
+        </div>
+      `;
+    }).join('');
+    return header + rows;
+  }).join('');
+
+  const myTalentsHtml = (c.talents || []).map((t, idx) => {
+    const effs = resolveItemEffects('talent', t, c.spec);
+    const isOn = t.active !== false;
+    const cat = (window.CATALOG?.talents || []).find(x => x.name === t.name);
+    const choiceSummary = [t.choice, t.choice2, t.choice3].filter(Boolean).map(x => String(x).toUpperCase()).join(' • ');
+    return `
+      <div class="item-box ${isOn && effs.length ? 'active-box' : ''} ${isOn ? '' : 'inactive-item'}">
+        <div class="item-top">
+          <div>
+            <strong class="detail-link" onclick="openDetailModal('talent', ${idx})">${esc(t.name)} <span class="info-dot">ⓘ</span></strong>
+            ${choiceSummary ? `<span class="pill cyan">${esc(choiceSummary)}</span>` : ''}
+            ${t.isCustom ? '<span class="pill gold">Criado</span>' : ''}
+          </div>
+          <div class="btn-pair">
+            ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('talent', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
+            <button class="small" onclick="openUniversalEditor('talent', ${idx})">Editar</button>
+            <button class="small danger" onclick="removeTalent(${idx})">✕</button>
+          </div>
+        </div>
+        <div class="muted">${esc(t.desc || cat?.desc || '')}</div>
+        ${renderEffectBadges(effs)}
+      </div>
+    `;
+  }).join('') || '<p class="muted">Nenhum talento adicionado. Escolha do livro ou crie o seu — os aprimoramentos são aplicados automaticamente na ficha!</p>';
+
+  const mySpecAbsHtml = (c.specAbilities || []).map((sa, idx) => {
+    const effs = resolveItemEffects('specAbility', sa, sa.spec || c.spec);
+    const isOn = sa.active !== false;
+    const choiceSummary = [sa.choice, sa.choice2].filter(Boolean).map(x => String(x).toUpperCase()).join(' • ');
+    return `
+      <div class="item-box ${isOn && effs.length ? 'active-box' : ''} ${isOn ? '' : 'inactive-item'}">
+        <div class="item-top">
+          <div>
+            <strong class="detail-link" onclick="openDetailModal('specAbility', ${idx})">${esc(sa.name)} <span class="info-dot">ⓘ</span></strong>
+            ${sa.spec && sa.spec !== c.spec ? `<span class="pill">${esc(sa.spec)}</span>` : ''}
+            ${choiceSummary ? `<span class="pill cyan">${esc(choiceSummary)}</span>` : ''}
+            ${sa.isCustom ? '<span class="pill gold">Criada</span>' : ''}
+          </div>
+          <div class="btn-pair">
+            ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('specAbility', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
+            <button class="small" onclick="openUniversalEditor('specAbility', ${idx})">Editar</button>
+            <button class="small danger" onclick="removeSpecAb(${idx})">✕</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:5px;">
+          <span class="small-text">Usos:</span>
+          <input type="number" style="width:46px; padding:3px;" value="${sa.curUses ?? 0}" onchange="updateSpecAb(${idx}, 'curUses', +this.value)" />
+          <span>/</span>
+          <input type="number" style="width:46px; padding:3px;" value="${sa.maxUses ?? 0}" onchange="updateSpecAb(${idx}, 'maxUses', +this.value)" />
+          <span class="small-text">Custo:</span>
+          <input type="text" style="width:54px; padding:3px;" value="${esc(sa.cost || '-')}" onchange="updateSpecAb(${idx}, 'cost', this.value)" />
+        </div>
+        <div class="muted">${esc(sa.desc || '')}</div>
+        ${renderEffectBadges(effs)}
+      </div>
+    `;
+  }).join('') || '<p class="muted">Nenhuma habilidade de especialização adicionada.</p>';
+
+  return `
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div class="card">
+        <div class="card-title">Origem &amp; Clã (${esc(c.origin)})</div>
+        ${origConfigHtml}
+      </div>
+      <div class="card">
+        <div class="card-title">Especializações &amp; Multiclasse</div>
+        ${multiclassHtml}
+        <div class="field" style="margin-bottom:8px;">
+          <label>Atributo para CD da Especialização</label>
+          <select onchange="setField('specCDAttr', this.value)">${unionCdAttrs.map(k => `<option value="${k}" ${(c.specCDAttr || unionCdAttrs[0]) === k ? 'selected' : ''}>${k.toUpperCase()}</option>`).join('')}</select>
+        </div>
+        ${specExtraHtml}
+        ${calc.combatStylesActive.length ? `<div class="small-text" style="margin-top:8px;"><b>Estilos ativos:</b> ${esc(calc.combatStylesActive.join(', '))}</div>` : ''}
+        <div class="small-text" style="margin-top:6px;"><b>Maestrias (${esc(c.spec)}):</b> ${esc(calc.specDef.equipMaestrias)}</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">
+          <span>Talentos (${c.talents?.length || 0})</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('talents')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('talent', null)">+ Criar Talento</button>
+          </div>
+        </div>
+        ${myTalentsHtml}
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Habilidades de Especialização (${c.specAbilities?.length || 0})</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('specAbilities')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('specAbility', null)">+ Criar Habilidade</button>
+          </div>
+        </div>
+        ${mySpecAbsHtml}
+        <div class="card-title" style="margin-top:14px;">Habilidades Base (Por Especialização)</div>
+        ${baseSpecHtml}
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- PAGE 4: PERFIL AMALDIÇOADO ----------------
+const TECH_COST_BY_LV = { 0: 0, 1: 2, 2: 5, 3: 8, 4: 12, 5: 20 };
+const TECH_DMG_TR = { 0: '1d10', 1: '3d8', 2: '7d8', 3: '12d8', 4: '14d10', 5: '18d12' };
+const TECH_DMG_ATK = { 0: '1d10', 1: '4d8', 2: '8d8', 3: '14d8', 4: '16d10', 5: '20d12' };
+const TECH_DMG_AREA = { 0: '1d6', 1: '2d8', 2: '4d8', 3: '5d12', 4: '10d10', 5: '12d12' };
+const TECH_RANGE_BY_LV = { 0: '9m', 1: '12m', 2: '18m', 3: '24m', 4: '30m', 5: '48m' };
+const TECH_AREA_BY_LV = { 0: '-', 1: '4,5m', 2: '6m', 3: '9m', 4: '12m', 5: '18m' };
+
+function renderPageTecnica(c, calc) {
+  const t = c.technique || {};
+  const aptMap = [
+    { key: 'energia', label: 'Energia' },
+    { key: 'controle', label: 'Controle' },
+    { key: 'barreira', label: 'Barreira' },
+    { key: 'dominio', label: 'Domínio' },
+    { key: 'reversa', label: 'Energia Rev.' }
+  ];
+
+  const skillsByLevel = [0, 1, 2, 3, 4, 5].map(lv => {
+    const list = (t.skills || []).map((sk, idx) => ({ sk, idx })).filter(x => x.sk.level === lv);
+    const unlocked = lv <= calc.tech.maxSkillLevel;
+    return `
+      <div class="item-box">
+        <div class="item-top">
+          <strong>Nível ${lv} <span class="small-text">(Base: ${TECH_COST_BY_LV[lv]} PE)${unlocked ? '' : ' • Acima da ref. do nível (livre)'}</span></strong>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('techSkills', ${lv})">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('techSkill', null, { level: ${lv} })">+ Criar</button>
+          </div>
+        </div>
+        ${list.length ? list.map(({ sk, idx }) => {
+          const effs = resolveItemEffects('techSkill', sk, c.spec);
+          const dInfo = computeTechSkillDamage(sk, c, calc);
+          const isOn = sk.active !== false;
+          const baseC = sk.costOverride !== null && sk.costOverride !== '' && sk.costOverride !== undefined
+            ? parseInt(sk.costOverride, 10) : TECH_COST_BY_LV[lv];
+          const condCost = calc.extraSkillCost || 0;
+          const tecLvHere = calc.specLevels?.['Especialista em Técnica'] || 0;
+          const honradoBase = (tecLvHere >= 20 && lv >= 1 && lv <= 3) ? Math.max(1, Math.floor(baseC / 2)) : baseC;
+          const econ = tecLvHere >= 10 && c.originChoices?.focoAmaldicoado === 'Economia' ? 1 : 0;
+          const finalC = lv === 0 ? 0 : Math.max(1, honradoBase - (sk.isMarca ? 1 : 0) - econ + condCost);
+          const dmgTip = dInfo.isManual
+            ? `Override manual (auto seria: ${dInfo.autoDmgFormula || '-'})`
+            : (dInfo.breakdown.length ? dInfo.breakdown.join(' • ') : '');
+          return `
+            <div style="background:var(--surface); border:1px solid ${isOn && effs.length ? 'var(--cyan)' : 'var(--border)'}; border-radius:8px; padding:9px; margin-top:7px; ${isOn ? '' : 'opacity:0.6;'}">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
+                <div>
+                  <b class="detail-link" onclick="openDetailModal('techSkill', ${idx})">${esc(sk.name)} <span class="info-dot">ⓘ</span></b>
+                  <span class="pill">${esc(sk.type || 'Dano')}</span>
+                  ${sk.isMarca ? '<span class="pill green">Marca (-1)</span>' : ''}
+                  ${sk.isFocada ? '<span class="pill gold">Focada</span>' : ''}
+                  ${sk.isVariation ? '<span class="pill">Variação</span>' : ''}
+                  ${sk.isCustom ? '<span class="pill gold">Criada</span>' : ''}
+                  ${dInfo.isManual ? '<span class="pill gold">Dano Manual</span>' : ''}
+                </div>
+                <div class="btn-pair">
+                  <span class="pill cyan">${finalC} PE</span>
+                  <button class="small primary" onclick="useTechSkill(${idx}, ${finalC})">Usar</button>
+                  ${dInfo.dmgFormula ? `<button class="small" onclick="rollTechSkillDmg(${idx})" title="${esc(dmgTip)}">Dano ${esc(dInfo.dmgFormula)}</button>` : ''}
+                  ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('techSkill', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
+                  <button class="small" onclick="openUniversalEditor('techSkill', ${idx})">Editar</button>
+                  <button class="small danger" onclick="removeTechSkill(${idx})">✕</button>
+                </div>
+              </div>
+              <div class="small-text" style="margin-top:4px;">${esc(sk.action || 'Comum')} • Alcance: ${esc(sk.range || '-')}${sk.area && sk.area !== '-' ? ` • Área: ${esc(sk.area)}` : ''} — ${esc(sk.desc || '')}</div>
+              ${renderEffectBadges(effs)}
+            </div>
+          `;
+        }).join('') : '<div class="small-text">Nenhuma habilidade neste nível.</div>'}
+      </div>
+    `;
+  }).join('');
+
+  const dm = calc.domain || {};
+  const dmEffs = Array.isArray(t.domainEffects) ? t.domainEffects : [];
+  const dmActiveCount = [t.domainAmpDmg, t.domainAmpCD, t.domainAmpIgnoreRD, t.domainEnvDmg, t.domainEnvSlow, t.domainEnvCond].filter(Boolean).length;
+
+  return `
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div class="card">
+        <div class="card-title">
+          <span>Técnica Amaldiçoada &amp; Aspectos</span>
+          <button class="small cyan" onclick="openCatalogModal('techniques')">+ Técnica do Livro</button>
+        </div>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div class="field"><label>Nome da Técnica</label><input type="text" value="${esc(t.name || '')}" oninput="setTechFieldLive('name', this.value)" /></div>
+          <div class="field"><label>Atributo Principal</label><select onchange="setTechField('keyAttr', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${t.keyAttr === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+          <div class="field"><label>Perícia da Técnica</label><select onchange="setTechField('skill', this.value)">${Object.keys(calc.skills).map(sn => `<option ${t.skill === sn ? 'selected' : ''}>${sn}</option>`).join('')}</select></div>
+          <div class="field"><label>Conhecidas / Ref. do Nível</label><input type="text" disabled value="${calc.tech.knownSkills} / ref. ${calc.tech.maxSkills} (até Nív ${calc.tech.maxSkillLevel}, livre)" /></div>
+        </div>
+        <div class="grid-3" style="margin-bottom:8px;">
+          <div class="q-stat"><div class="q-val crimson">${calc.tech.cd}</div><div class="q-lbl">CD de Técnica</div></div>
+          <div class="q-stat clickable" onclick="rollExpression('Acerto de Técnica', '1d20${fmtSign(calc.tech.attackBonus)}')"><div class="q-val cyan">${fmtSign(calc.tech.attackBonus)}</div><div class="q-lbl">Bônus Acerto 🎲</div></div>
+          <div class="field"><label>CD Extra Manual</label><input type="number" value="${t.cdManual || 0}" onchange="setTechField('cdManual', +this.value||0)" /></div>
+        </div>
+        <div class="field"><label>Funcionamento Básico / Descrição da Técnica</label><textarea oninput="setTechFieldLive('basicDesc', this.value)">${esc(t.basicDesc || '')}</textarea></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Níveis de Aptidão (Ref: 0–5)</span>
+          <span class="pill ${calc.aptPointsSpent <= calc.aptPointsBudget ? 'cyan' : 'gold'}">Ref. Pts: ${calc.aptPointsSpent}/${calc.aptPointsBudget}</span>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; margin-bottom:14px;">
+          ${aptMap.map(ap => {
+            const baseV = c.aptitudeLevels?.[ap.key] || 0;
+            const totV = calc.aptLevels[ap.key];
+            return `
+              <div class="attr-card" style="padding:7px;">
+                <div class="small-text" style="text-align:center; font-weight:700; min-height:24px;">${ap.label}</div>
+                <div class="num" style="font-size:1.3rem; font-weight:900; color:#38bdf8;">${totV}</div>
+                <input type="number" min="0" value="${baseV}" style="width:46px; text-align:center; padding:3px;" onchange="setAptLevel('${ap.key}', Math.max(0,+this.value||0))" />
+                ${totV !== baseV ? `<span class="small-text" title="${esc(calc.aptSources[ap.key].join(' | '))}">(+${totV - baseV})</span>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="card-title" style="flex-wrap:wrap; gap:6px;">
+          <span class="detail-link" onclick="openDetailModal('domain')">Expansão de Domínio <span class="info-dot">ⓘ</span></span>
+          <div class="btn-pair">
+            ${dm.active ? `
+              <span class="pill crimson">ATIVO • Rod. ${dm.round}/${dm.duration}</span>
+              <button class="small cyan" onclick="advanceDomainRound()">+1 Rod.</button>
+              <button class="small danger" onclick="deactivateDomain()">Encerrar</button>
+            ` : `
+              ${dm.burnout > 0 ? `<span class="pill gold">Exaustão: ${dm.burnout}t</span>` : ''}
+              <button class="small primary" onclick="activateDomain()">⚡ Expandir (-${dm.peCost} PE)</button>
+            `}
+          </div>
+        </div>
+        <div class="grid-3" style="margin-bottom:8px; gap:6px;">
+          <div class="field"><label>Nome da Expansão</label><input type="text" value="${esc(t.domainName || '')}" oninput="setTechFieldLive('domainName', this.value)" placeholder="Ex: Santuário Malevolente" /></div>
+          <div class="field"><label>Tipo de Expansão</label><select onchange="setTechField('domainType', this.value)">${['Incompleta', 'Completa', 'Completa (Acerto Garantido)', 'Sem Barreiras'].map(dt => `<option ${t.domainType === dt ? 'selected' : ''}>${dt}</option>`).join('')}</select></div>
+          <div class="field"><label>Custo PE (vazio=auto ${dm.basePeCost})</label><input type="number" min="0" placeholder="${dm.basePeCost}" value="${t.domainCostOverride !== null && t.domainCostOverride !== undefined ? t.domainCostOverride : ''}" onchange="setDomainCostOverride(this.value)" /></div>
+        </div>
+
+        <div class="domain-stats-grid">
+          <div class="domain-stat-box"><div class="dv crimson">${dm.peCost} PE</div><div class="dl">Custo</div></div>
+          <div class="domain-stat-box"><div class="dv">${dm.duration} rod.</div><div class="dl">Duração</div></div>
+          <div class="domain-stat-box"><div class="dv" style="font-size:0.78rem;">${esc(dm.areaText)}</div><div class="dl">Área</div></div>
+          <div class="domain-stat-box"><div class="dv" style="font-size:0.78rem;">${dm.hasBarrier ? `Ext ${dm.barrierExtPV} / Int ${dm.barrierIntPV}` : 'Sem Barreira'}${dm.barrierRD ? ` (RD ${dm.barrierRD})` : ''}</div><div class="dl">Barreira PV</div></div>
+          <div class="domain-stat-box"><div class="dv gold">${dm.burnoutTurns}t</div><div class="dl">Exaustão</div></div>
+          <div class="domain-stat-box clickable" onclick="rollDomainClash()" title="d20 + Apt. Domínio (${dm.aptDom}) + Apt. Exp. (${dm.domainExpAptCount}) + Treino (${dm.treinoClash})"><div class="dv cyan">1d20${fmtSign(dm.clashBonus)}</div><div class="dl">Confronto 🎲</div></div>
+          <div class="domain-stat-box clickable" onclick="rollExpression('Contestar Domínio (Feitiçaria)', '1d20${fmtSign(calc.skills['Feitiçaria'].total)}')" title="Teste oposto de Feitiçaria (LB p. 212)"><div class="dv cyan">1d20${fmtSign(calc.skills['Feitiçaria'].total)}</div><div class="dl">Contestar 🎲</div></div>
+        </div>
+
+        <div class="item-box" style="margin:0 0 8px; padding:8px 10px;">
+          <div class="item-top" style="margin-bottom:5px;">
+            <span class="small-text"><b>Efeitos do Domínio — Nív. Apt. ${dm.domTier} (LB pp. 265–268)</b></span>
+            <span class="pill ${dmActiveCount <= dm.maxEffectsRef ? 'cyan' : 'gold'}">Ativos: ${dmActiveCount} / Ref. ${dm.maxEffectsRef} (livre)</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+            <span class="domain-eff-chip ${t.domainAmpDmg ? 'on' : ''}" onclick="toggleDomainFlag('domainAmpDmg')">+Dano Téc. (+${dm.tables.ampDmg.dice}d +${dm.tables.ampDmg.flat})</span>
+            <span class="domain-eff-chip ${t.domainAmpCD ? 'on' : ''}" onclick="toggleDomainFlag('domainAmpCD')">+CD (+${dm.tables.ampCD})</span>
+            <span class="domain-eff-chip ${t.domainAmpIgnoreRD ? 'on' : ''}" onclick="toggleDomainFlag('domainAmpIgnoreRD')">Ignora RD (${esc(dm.tables.ampIgnoreRD)})</span>
+            <span class="domain-eff-chip ${t.domainEnvDmg ? 'on' : ''}" onclick="toggleDomainFlag('domainEnvDmg')">Amb. Dano (${esc(dm.tables.envDmg)})</span>
+            ${t.domainEnvDmg ? `<button class="small gold" onclick="rollDomainEnvDamage()">🎲 ${esc(dm.tables.envDmg)}</button>` : ''}
+            <span class="domain-eff-chip ${t.domainEnvSlow ? 'on' : ''}" onclick="toggleDomainFlag('domainEnvSlow')">Lentidão (-${dm.tables.envSlow}m)</span>
+            <span class="domain-eff-chip ${t.domainEnvCond ? 'on' : ''}" onclick="toggleDomainFlag('domainEnvCond')">Condições: ${esc(dm.tables.envCond)}</span>
+          </div>
+          ${dm.hasBarrier ? `
+            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:7px; padding-top:7px; border-top:1px solid rgba(255,255,255,0.06);">
+              <span class="small-text"><b>Modificação Completa (p. 358):</b> ${dm.sizeMeters}m</span>
+              <button class="small" onclick="adjustDomainSize(-1.5)" title="Encolhe 1,5m (+20 PV)">-1,5m (+20 PV)</button>
+              <button class="small" onclick="resetDomainSize()">9m</button>
+              <button class="small" onclick="adjustDomainSize(1.5)" title="Expande 1,5m (-20 PV)">+1,5m (-20 PV)</button>
+              <button class="small ${t.domainInverted ? 'gold' : ''}" onclick="toggleDomainFlag('domainInverted')">${t.domainInverted ? 'Ext↔Int Invertida ✓' : 'Inverter Ext↔Int'}</button>
+            </div>
+          ` : ''}
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; margin-top:7px; padding-top:7px; border-top:1px solid rgba(255,255,255,0.06);">
+            <div style="flex:1; min-width:120px;">${dmEffs.length ? renderEffectBadges(dmEffs) : '<span class="small-text">Sem efeitos extras personalizados (além dos botões acima).</span>'}</div>
+            <button class="small cyan" onclick="openDomainEffectsEditor()">+ Efeitos Extras do Domínio</button>
+          </div>
+        </div>
+
+        <div class="field"><label>Descrição &amp; Regras da Expansão</label><textarea oninput="setTechFieldLive('domainDesc', this.value)" style="min-height:66px;">${esc(t.domainDesc || '')}</textarea></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">
+          <span>Habilidades de Técnica (Níveis 0 a 5)</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('techSkills')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('techSkill', null, { level: 1 })">+ Criar Habilidade</button>
+          </div>
+        </div>
+        ${skillsByLevel}
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Aptidões Amaldiçoadas (${c.aptitudes?.length || 0})</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('aptitudes')">+ Do Livro</button>
+            <button class="small primary" onclick="openUniversalEditor('aptitude', null)">+ Criar Aptidão</button>
+          </div>
+        </div>
+        ${(c.aptitudes || []).map((a, idx) => {
+          const effs = resolveItemEffects('aptitude', a, c.spec);
+          const isOn = a.active !== false;
+          return `
+            <div class="item-box ${isOn && effs.length ? 'active-box' : ''} ${isOn ? '' : 'inactive-item'}">
+              <div class="item-top">
+                <div>
+                  <strong class="detail-link" onclick="openDetailModal('aptitude', ${idx})">${esc(a.name)} <span class="info-dot">ⓘ</span></strong>
+                  <span class="pill">${esc(a.category || '')}</span>
+                  ${a.isCustom ? '<span class="pill gold">Criada</span>' : ''}
+                </div>
+                <div class="btn-pair">
+                  ${effs.length ? `<button class="small ${isOn ? 'success' : ''}" onclick="toggleItemActive('aptitude', ${idx})">${isOn ? 'Ativo ✓' : 'Inativo'}</button>` : ''}
+                  <button class="small" onclick="openUniversalEditor('aptitude', ${idx})">Editar</button>
+                  <button class="small danger" onclick="removeAptitude(${idx})">✕</button>
+                </div>
+              </div>
+              <div class="muted">${esc(a.desc || '')}</div>
+              ${renderEffectBadges(effs)}
+            </div>
+          `;
+        }).join('') || '<p class="muted">Nenhuma aptidão amaldiçoada adicionada.</p>'}
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- PAGE 5: INVENTÁRIO & ARSENAL ----------------
+function renderPageInventario(c, calc) {
+  const kbc = calc.kitBuffsCalc || { armM: calc.maestria, cookM: calc.maestria, activeMeals: [] };
+  const kb = c.kitBuffs || {};
+  const kitsList = calc.kitsComputed || [];
+  const hasShield = c.shield?.id && c.shield.id !== 'nenhum';
+
+  return `
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div class="card">
+        <div class="card-title">Uniforme &amp; Escudo (CA, RD, Mov. e Penalidade automáticos)</div>
+        <div class="grid-3" style="margin-bottom:10px; gap:6px;">
+          <div class="field"><label>Modificação de Uniforme</label><select onchange="setUniformMod(this.value)">${UNIFORM_MODS.map(u => `<option value="${u.id}" ${c.uniform?.modId === u.id ? 'selected' : ''}>${u.name} (+${u.ca} CA, Pen ${u.penalty})</option>`).join('')}</select></div>
+          <div class="field"><label>Grau do Uniforme (p. 173)</label><select onchange="setUniformGrade(this.value)">${UNIFORM_GRADES.map(g => `<option value="${g.id}" ${(c.uniform?.grade || 'comum') === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>Escudo Equipado</label><select onchange="setShield(this.value)">${SHIELDS.map(s => `<option value="${s.id}" ${c.shield?.id === s.id ? 'selected' : ''}>${s.name} (+${s.ca} CA, Pen ${s.penalty})</option>`).join('')}</select></div>
+        </div>
+        <div class="field" style="margin-bottom:${hasShield ? '10px' : '0'};">
+          <label>Propriedades Amaldiçoadas do Uniforme (${UNIFORM_PROPS.length} — LB pp. 177–178)</label>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
+            ${UNIFORM_PROPS.map((p, i) => {
+              const on = (c.uniform?.props || []).includes(p.name);
+              return `<span class="prop-chip-wrap"><span class="cond-chip ${on ? 'prop-on' : ''}" onclick="toggleUniformPropIdx(${i})" title="${esc(p.desc)}">${esc(p.name)}</span><span class="info-dot" onclick="openDetailModal('uniformProp', ${i})" title="Ver detalhes">ⓘ</span></span>`;
+            }).join('')}
+          </div>
+        </div>
+        ${hasShield ? `
+          <div class="field">
+            <label>Propriedades Amaldiçoadas do Escudo (LB p. 176)</label>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
+              ${SHIELD_PROPS.map((p, i) => {
+                const on = (c.shield?.props || []).includes(p.name);
+                return `<span class="prop-chip-wrap"><span class="cond-chip ${on ? 'prop-on' : ''}" onclick="toggleShieldPropIdx(${i})" title="${esc(p.desc)}">${esc(p.name)}</span><span class="info-dot" onclick="openDetailModal('shieldProp', ${i})" title="Ver detalhes">ⓘ</span></span>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Armas (${c.weapons?.length || 0})</span>
+          <div class="btn-pair">
+            <button class="small cyan" onclick="openCatalogModal('weapons')">+ Do Livro</button>
+            <button class="small primary" onclick="openWeaponEditor(null)">+ Criar Arma</button>
+          </div>
+        </div>
+        ${(c.weapons || []).map((w, idx) => {
+          const r = computeWeaponRoll(w, c, calc);
+          return `
+          <div class="item-box ${w.equipped ? 'active-box' : ''}">
+            <div class="item-top">
+              <div><strong class="detail-link" onclick="openDetailModal('weapon', ${idx})">${esc(w.name)} <span class="info-dot">ⓘ</span></strong> <span class="pill" title="Base: ${esc(w.dmg)} • Auto: ${esc(r.autoDmgFormula)}">${esc(r.displayDmg)} • Crit ${r.crit}</span>${r.isManual ? ' <span class="pill gold">Manual</span>' : ''}</div>
+              <div class="btn-pair">
+                <button class="small ${w.equipped ? 'cyan' : ''}" onclick="toggleWeaponEquipped(${idx})">${w.equipped ? 'Equipada' : 'Equipar'}</button>
+                <button class="small" onclick="openWeaponPropsScreen(${idx})">Props</button>
+                <button class="small" onclick="openWeaponEditor(${idx})">Editar</button>
+                <button class="small danger" onclick="removeWeapon(${idx})">✕</button>
+              </div>
+            </div>
+            <div class="small-text">Atributo: ${r.attrKey.toUpperCase()} • Acerto: ${fmtSign(r.hitBonus)} • Perícia: ${esc(w.skill || 'Luta')} • Props: ${esc((w.cursedProps || []).join(', ') || 'Nenhuma')}</div>
+          </div>
+          `;
+        }).join('') || '<p class="muted">Nenhuma arma cadastrada.</p>'}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title">
+        <span>Kits de Ferramentas &amp; Melhorias de Descanso (LB pp. 164–167)</span>
+        <div class="btn-pair">
+          <button class="small cyan" onclick="openCatalogModal('kits')">+ Kit do Livro</button>
+          <button class="small primary" onclick="openUniversalEditor('kit', null)">+ Criar Kit</button>
+        </div>
+      </div>
+      <div class="grid-2" style="gap:10px;">
+        <div>
+          <div class="small-text" style="font-weight:700; margin-bottom:6px;">Meus Kits (${kitsList.length}) • Limite Ref. de Criação no Nív ${calc.level}: até Custo ${calc.level >= 16 ? 4 : calc.level >= 11 ? 3 : calc.level >= 6 ? 2 : 1}</div>
+          ${kitsList.map(k => {
+            const rawK = c.kits[k.idx];
+            const kEffs = (typeof rawK === 'object' && rawK) ? resolveItemEffects('kit', rawK, c.spec) : [];
+            return `
+              <div class="item-box" style="margin-bottom:6px; padding:8px 10px;">
+                <div class="item-top" style="margin-bottom:4px;">
+                  <div>
+                    <strong class="detail-link" onclick="openDetailModal('kit', ${k.idx})">${esc(k.name)} <span class="info-dot">ⓘ</span></strong>
+                    <span class="pill cyan">${esc(k.skill)}</span>
+                    ${k.isCustom ? '<span class="pill gold">Criado</span>' : ''}
+                  </div>
+                  <div class="btn-pair">
+                    <button class="small cyan" onclick="rollKitCheck(${k.idx})" title="${esc(k.sources.join(' | '))}">🎲 ${fmtSign(k.rollBonus)}</button>
+                    ${k.isCustom ? `<button class="small" onclick="openUniversalEditor('kit', ${k.idx})">Editar</button>` : ''}
+                    <button class="small danger" onclick="removeKit(${k.idx})">✕</button>
+                  </div>
+                </div>
+                ${k.craftCds ? `
+                  <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-bottom:3px;">
+                    <span class="small-text">Criar ${esc(k.craftType)}:</span>
+                    ${k.craftCds.map((cd, ci) => `<button class="small ${ci + 1 <= k.maxCraftCost ? '' : 'muted'}" onclick="rollKitCraft(${k.idx}, ${ci + 1}, ${cd})" title="Rolar ${esc(k.skill)} contra CD ${cd}">C${ci + 1} (CD ${cd})</button>`).join('')}
+                  </div>
+                ` : ''}
+                ${renderEffectBadges(kEffs)}
+              </div>
+            `;
+          }).join('') || '<div class="small-text">Nenhum kit adicionado. Adicione acima para ganhar Maestria no Ofício e bônus de descanso!</div>'}
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div class="item-box" style="margin:0; padding:9px 10px;">
+            <div class="item-top" style="margin-bottom:4px;">
+              <strong style="font-size:0.84rem;">Ferramentas de Armeiro (Descanso, p. 165)</strong>
+              <span class="small-text">Maestria (0=sua ${calc.maestria}): <input type="number" min="0" style="width:44px; padding:2px 4px; text-align:center;" value="${kb.armeiroMaestria || 0}" onchange="setKitBuffField('armeiroMaestria', Math.max(0,+this.value||0))" /></span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <label style="display:inline-flex; gap:5px; align-items:center; font-size:0.8rem; cursor:pointer;">
+                <input type="checkbox" ${kb.armeiroWeapon ? 'checked' : ''} onchange="setKitBuffField('armeiroWeapon', this.checked)" />
+                Arma Melhorada (<b>+${kbc.armM} Dano</b>)
+              </label>
+              <label style="display:inline-flex; gap:5px; align-items:center; font-size:0.8rem; cursor:pointer;">
+                <input type="checkbox" ${kb.armeiroShield ? 'checked' : ''} onchange="setKitBuffField('armeiroShield', this.checked)" />
+                Escudo Melhorado (<b>+${kbc.armM} CA</b>)
+              </label>
+            </div>
+          </div>
+
+          <div class="item-box" style="margin:0; padding:9px 10px;">
+            <div class="item-top" style="margin-bottom:5px;">
+              <strong style="font-size:0.84rem;">Refeição de Cozinheiro (Descanso, p. 166)</strong>
+              <span class="small-text">Maestria (0=sua ${calc.maestria}): <input type="number" min="0" style="width:44px; padding:2px 4px; text-align:center;" value="${kb.cookMaestria || 0}" onchange="setKitBuffField('cookMaestria', Math.max(0,+this.value||0))" /></span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
+              ${COOK_MEAL_PROPS.filter(mp => !mp.instant).map(mp => {
+                const on = (kbc.activeMeals || []).includes(mp.name);
+                return `<span class="cond-chip ${on ? 'prop-on' : ''}" onclick="toggleCookMeal('${esc(mp.name)}')" title="${esc(mp.desc)}">${esc(mp.name)}</span>`;
+              }).join('')}
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:5px;">
+              <button class="small success" onclick="applyCookInstant('pv')">Revigorante (+${5 * kbc.cookM} PV Temp)</button>
+              <button class="small cyan" onclick="applyCookInstant('pe')">Energética (+${2 * kbc.cookM} PE Temp)</button>
+              <button class="small gold" onclick="applyCookInstant('alma')">Cativante (+${5 * kbc.cookM} Alma Temp)</button>
+              <button class="small" onclick="rollExpression('Refeição Nutritiva (TR)', '2d3', 'normal')">Nutritiva (2d3 🎲)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Inventário &amp; Itens Especiais (Espaços: ${calc.espacosUsed} / ${calc.espacosMax})</span>
+        <div class="btn-pair">
+          <button class="small cyan" onclick="openCatalogModal('specialItems')">+ Do Livro</button>
+          <button class="small primary" onclick="openUniversalEditor('item', null)">+ Criar Item</button>
+        </div>
+      </div>
+      ${(c.inventory || []).map((it, idx) => {
+        const effs = resolveItemEffects('item', it, c.spec);
+        const catDef = (window.CATALOG?.specialItems || []).find(x => x.name === it.name);
+        const cons = catDef?.consumable;
+        return `
+          <div class="item-box ${it.equipped ? 'active-box' : ''}">
+            <div class="item-top">
+              <div>
+                <strong class="detail-link" onclick="openDetailModal('item', ${idx})">${esc(it.name)} <span class="info-dot">ⓘ</span></strong>
+                ${it.choice ? `<span class="pill cyan">${esc(it.choice)}</span>` : ''}
+                <span class="pill">${esc(it.cat || 'Item')}</span>
+                <span class="small-text">Qtd: ${it.qty} • ${it.spaces} esp. • Custo ${it.cost || 1}</span>
+              </div>
+              <div class="btn-pair">
+                ${cons ? `<button class="small success" onclick="useConsumableItem(${idx})">Usar (${esc(cons.label)})</button>` : ''}
+                <button class="small ${it.equipped ? 'cyan' : ''}" onclick="toggleItemEquipped(${idx})">${it.equipped ? 'Equipado' : 'Equipar'}</button>
+                <button class="small" onclick="openUniversalEditor('item', ${idx})">Editar</button>
+                <button class="small" onclick="modItemQty(${idx}, -1)">-</button>
+                <button class="small" onclick="modItemQty(${idx}, 1)">+</button>
+                <button class="small danger" onclick="removeInvItem(${idx})">✕</button>
+              </div>
+            </div>
+            <div class="muted">${esc(it.desc || '')}</div>
+            ${renderEffectBadges(effs)}
+          </div>
+        `;
+      }).join('') || '<p class="muted">Inventário vazio.</p>'}
+    </div>
+  `;
+}
+
+// ---------------- PAGE 6: SHIKIGAMIS / INVOCAÇÕES ----------------
+const SHIKI_QUICK_SKILLS = ['Luta', 'Pontaria', 'Feitiçaria', 'Fortitude', 'Reflexos', 'Vontade', 'Percepção', 'Furtividade', 'Atletismo', 'Acrobacia', 'Medicina'];
+
+function renderPageShikigamis(c, calc) {
+  const list = c.shikigamis || [];
+  return `
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title">
+        <span>Invocações (${list.length})</span>
+        <div class="btn-pair">
+          <button class="small cyan" onclick="openCatalogModal('shikigamiPresets')">+ Do Livro</button>
+          <button class="small primary" onclick="openShikigamiScreen(null)">+ Criar Invocação</button>
+        </div>
+      </div>
+      <p class="small-text" style="margin:0;">Automação total (Livro Básico pp. 276–280 &amp; Enciclopédia Amaldiçoada): PV arredondado ao múltiplo de 5, CA usando o atributo escolhido (ex.: Defesa Alternativa), Movimento, RD, perícias com seu ½ Nível (+${calc.halfLevel}) e Maestria (+${calc.maestria}), e ações/características com detecção automática de bônus e dados de dano!</p>
+    </div>
+    <div class="shiki-grid">
+      ${list.map((sh, idx) => {
+        const sc = computeShikigami(sh, calc);
+        const acts = sh.actionsList || [];
+        const feats = sh.featuresList || [];
+        const bonusSummary = [];
+        if (sc.combat.dice) bonusSummary.push(`${fmtSign(sc.combat.dice)} Dado(s)`);
+        if (sc.combat.dmg) bonusSummary.push(`${fmtSign(sc.combat.dmg)} Dano`);
+        if (sc.combat.hit) bonusSummary.push(`${fmtSign(sc.combat.hit)} Acerto`);
+        if (sc.combat.dieSteps) bonusSummary.push(`${fmtSign(sc.combat.dieSteps)} Passo`);
+        if (sc.combat.extraDiceTerms.length) bonusSummary.push(`+${sc.combat.extraDiceTerms.join(' +')}`);
+        return `
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <span>${esc(sh.name || `Invocação ${idx + 1}`)}</span>
+                <span class="pill">${esc(sh.kind || 'Shikigami')}</span>
+                <span class="pill gold">${sc.cost} PE</span>
+              </div>
+              <div class="btn-pair">
+                <span class="pill ${sc.spentPts <= sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (sem bloqueio)">Ref. ${sc.spentPts}/${sc.ptsBudget} pts</span>
+                <button class="small" onclick="openShikigamiScreen(${idx})">Editar</button>
+                <button class="small danger" onclick="removeShikigami(${idx})">✕</button>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <div class="field"><label>Nome</label><input type="text" value="${esc(sh.name)}" oninput="setShikiFieldLive(${idx}, 'name', this.value)" /></div>
+              <div class="field"><label>Grau ${sh.intermediary ? `• ${esc(sh.intermediary)}` : ''}</label><select onchange="setShikiField(${idx}, 'grade', this.value)">${Object.keys(SHIKI_GRADES).map(g => `<option ${sh.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+            </div>
+            <div class="grid-4" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:10px;">
+              <div class="q-stat" style="padding:7px;">
+                <div class="q-val" style="color:#fda4af; font-size:1.1rem;">${sh.pvCur ?? sc.pvMax}/${sc.pvMax}</div>
+                <div class="q-lbl">PV</div>
+                <div style="display:flex; gap:2px; justify-content:center; margin-top:4px; flex-wrap:wrap;">
+                  <button class="small" style="padding:2px 5px;" onclick="modShikiPV(${idx}, -5)">-5</button>
+                  <button class="small" style="padding:2px 5px;" onclick="modShikiPV(${idx}, 5)">+5</button>
+                  <button class="small cyan" style="padding:2px 5px;" onclick="fullShikiPV(${idx})">✓</button>
+                </div>
+              </div>
+              <div class="q-stat" style="padding:7px;">
+                <div class="q-val cyan" style="font-size:1.1rem;">${sc.ca}</div>
+                <div class="q-lbl">CA (${sc.caAttr.toUpperCase()})</div>
+              </div>
+              <div class="q-stat" style="padding:7px;">
+                <div class="q-val" style="font-size:1.1rem;">${sc.mov}m</div>
+                <div class="q-lbl">Mov.</div>
+              </div>
+              <div class="q-stat" style="padding:7px;">
+                <div class="q-val gold" style="font-size:1.1rem;">${sc.rd}</div>
+                <div class="q-lbl">RD</div>
+              </div>
+            </div>
+            <div class="grid-3" style="gap:6px; margin-bottom:10px;">
+              ${ATTRS.map(a => {
+                const at = sc.attrs[a.key];
+                return `<div class="attr-card" style="padding:5px;" title="${esc(at.sources.join(' | '))}">
+                  <div class="small-text">${a.short} <b style="color:#38bdf8; cursor:pointer;" onclick="rollShikiAttr(${idx}, '${a.key}')">${fmtSign(at.mod)}</b></div>
+                  <div class="num" style="font-weight:800; font-size:0.9rem;">${at.total}${at.autoBonus ? ` <span class="small-text" style="color:#7dd3fc;">(${fmtSign(at.autoBonus)})</span>` : ''}</div>
+                  <input type="number" min="1" style="width:52px; padding:2px; text-align:center;" value="${at.base}" onchange="setShikiAttr(${idx}, '${a.key}', Math.max(1,+this.value||8))" />
+                </div>`;
+              }).join('')}
+            </div>
+
+            ${bonusSummary.length ? `<div class="detected-strip" style="margin:0 0 10px; padding:7px 10px;"><span class="small-text" style="color:#7dd3fc; font-weight:700;">Bônus ativos de combate: ${esc(bonusSummary.join(' • '))}</span></div>` : ''}
+
+            <div class="item-box" style="margin-bottom:8px;">
+              <div class="small-text" style="font-weight:700; margin-bottom:5px;">Perícias &amp; TRs (clique no T para maestria, ou no bônus para rolar)</div>
+              <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                ${SHIKI_QUICK_SKILLS.map(sn => {
+                  const sk = sc.skills[sn];
+                  return `<span class="cond-chip ${sk.trained ? 'prop-on' : ''}" style="display:inline-flex; gap:4px; align-items:center;">
+                    <span onclick="toggleShikiSkill(${idx}, '${sn}')" title="Alternar maestria">${sk.trained ? 'T' : '—'}</span>
+                    <span onclick="rollShikiSkill(${idx}, '${sn}')" title="Rolar ${sn}"><b>${sn}</b> ${fmtSign(sk.total)}</span>
+                  </span>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="item-box" style="margin-bottom:8px;">
+              <div class="item-top">
+                <strong style="font-size:0.84rem;">Ações (${acts.length})</strong>
+                <div class="btn-pair">
+                  <button class="small cyan" onclick="openCatalogModal('shikigamiActions', null, ${idx})">+ Do Livro</button>
+                  <button class="small primary" onclick="openUniversalEditor('shikiAction', null, { shikiIdx: ${idx} })">+ Criar Ação</button>
+                </div>
+              </div>
+              ${acts.map((act, ai) => {
+                const ac = sc.actionsComputed[ai];
+                const isOn = act.active !== false;
+                const effs = resolveItemEffects('shikiAction', act, '', sh.grade);
+                return `
+                  <div style="background:var(--surface); border:1px solid ${isOn ? 'var(--border-hi)' : 'var(--border)'}; border-radius:7px; padding:7px; margin-top:6px; ${isOn ? '' : 'opacity:0.58;'}">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:5px; flex-wrap:wrap;">
+                      <div>
+                        <b class="detail-link" onclick="openDetailModal('shikiAction', ${idx}, ${ai})">${esc(act.name)} <span class="info-dot">ⓘ</span></b> <span class="pill">${esc(act.actionType || 'Complexa')}</span>
+                        ${ac.isManual ? '<span class="pill gold">Manual</span>' : ''}
+                      </div>
+                      <div class="btn-pair">
+                        ${act.skill ? `<button class="small cyan" onclick="rollShikiActionHit(${idx}, ${ai})">1d20${fmtSign(ac.hitBonus)}</button>` : ''}
+                        ${ac.dmgFormula ? `<button class="small" onclick="rollShikiActionDmg(${idx}, ${ai})" title="${ac.isManual ? `Auto seria: ${esc(ac.autoDmgFormula)}` : ''}">${esc(ac.dmgFormula)}</button>` : ''}
+                        <button class="small ${isOn ? 'success' : ''}" onclick="toggleShikiItemActive(${idx}, 'action', ${ai})">${isOn ? 'Ativo' : 'Off'}</button>
+                        <button class="small" onclick="openUniversalEditor('shikiAction', ${ai}, { shikiIdx: ${idx} })">Editar</button>
+                        <button class="small danger" onclick="removeShikiItem(${idx}, 'action', ${ai})">✕</button>
+                      </div>
+                    </div>
+                    <div class="small-text" style="margin-top:3px;">${esc(act.range || '-')} • ${esc(act.dmgType || '')} — ${esc(act.desc || '')}</div>
+                    ${renderEffectBadges(effs)}
+                  </div>
+                `;
+              }).join('') || '<div class="small-text">Nenhuma ação cadastrada.</div>'}
+            </div>
+
+            <div class="item-box" style="margin-bottom:8px;">
+              <div class="item-top">
+                <strong style="font-size:0.84rem;">Características (${feats.length})</strong>
+                <div class="btn-pair">
+                  <button class="small cyan" onclick="openCatalogModal('shikigamiFeatures', null, ${idx})">+ Do Livro</button>
+                  <button class="small primary" onclick="openUniversalEditor('shikiFeature', null, { shikiIdx: ${idx} })">+ Criar Característica</button>
+                </div>
+              </div>
+              ${feats.map((f, fi) => {
+                const isOn = f.active !== false;
+                const effs = resolveItemEffects('shikiFeature', f, '', sh.grade);
+                return `
+                  <div style="background:var(--surface); border:1px solid ${isOn ? 'var(--border-hi)' : 'var(--border)'}; border-radius:7px; padding:7px; margin-top:6px; ${isOn ? '' : 'opacity:0.58;'}">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:5px; flex-wrap:wrap;">
+                      <b class="detail-link" onclick="openDetailModal('shikiFeature', ${idx}, ${fi})">${esc(f.name)} <span class="info-dot">ⓘ</span></b>
+                      <div class="btn-pair">
+                        <button class="small ${isOn ? 'success' : ''}" onclick="toggleShikiItemActive(${idx}, 'feature', ${fi})">${isOn ? 'Ativo' : 'Off'}</button>
+                        <button class="small" onclick="openUniversalEditor('shikiFeature', ${fi}, { shikiIdx: ${idx} })">Editar</button>
+                        <button class="small danger" onclick="removeShikiItem(${idx}, 'feature', ${fi})">✕</button>
+                      </div>
+                    </div>
+                    <div class="small-text" style="margin-top:3px;">${esc(f.desc || '')}</div>
+                    ${renderEffectBadges(effs)}
+                  </div>
+                `;
+              }).join('') || '<div class="small-text">Nenhuma característica cadastrada.</div>'}
+            </div>
+
+            <div class="field"><label>Anotações Gerais</label><textarea oninput="setShikiFieldLive(${idx}, 'actions', this.value)" style="min-height:52px;">${esc(sh.actions || '')}</textarea></div>
+          </div>
+        `;
+      }).join('') || '<div class="card muted">Nenhuma invocação adicionada ainda. Clique em <b>+ Do Livro</b> para carregar Invocações canônicas (Cão Divino, Nue, Rika, Garuda, Mahoraga...) ou em <b>+ Criar Invocação</b>!</div>'}
+    </div>
+  `;
+}
+
+// ---------------- PAGE 7: TREINAMENTOS ----------------
+function renderPageTreinamentos(c) {
+  return `
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title">Treinamentos de Interlúdio (11 Trilhas do Livro v2.0)</div>
+      <p class="small-text" style="margin:0;">Marque as etapas concluídas — movimento, dano desarmado (Treino de Luta), PV, PE, Vigor, Dados de Vida, perícias, CA, limites de atributo e níveis de aptidão atualizam automaticamente na ficha!</p>
+    </div>
+    <div class="trainings-grid">
+      ${TRAININGS.map(tr => {
+        const states = c.trainings?.[tr.id] || [false, false, false, false, false];
+        return `<div class="card"><div class="card-title">${esc(tr.name)}</div>${tr.steps.map((st, idx) => {
+          const checked = !!states[idx];
+          return `<div class="step-row ${checked ? 'checked' : ''}" onclick="toggleTraining('${tr.id}', ${idx})"><input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleTraining('${tr.id}', ${idx})" /><div><div style="font-size:0.79rem; font-weight:700;">${esc(st.label)}</div><div class="small-text">${esc(st.desc)}</div></div></div>`;
+        }).join('')}</div>`;
+      }).join('')}
+    </div>
+  `;
+}
+
+// ---------------- PAGE 8: VOTOS DE RESTRIÇÃO (SEM LIMITE OBRIGATÓRIO) ----------------
+function renderPageVotos(c, calc) {
+  const votos = c.votos || [];
+  const totalSlots = Math.max(calc.votosLimit, calc.activeVotosCount);
+  const sealHtml = totalSlots > 0
+    ? Array.from({ length: totalSlots }, (_, i) => {
+        const filled = i < calc.activeVotosCount;
+        const over = i >= calc.votosLimit;
+        return `<div class="seal-slot ${filled ? (over ? 'over' : 'filled') : ''}" title="${over ? 'Voto além da referência do nível (permitido!)' : 'Dentro da referência do nível'}">${filled ? '束' : i + 1}</div>`;
+      }).join('')
+    : '<span class="small-text">Referência: Restringidos normalmente não usam Votos de Restrição, mas você pode registrar livremente.</span>';
+
+  return `
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div class="card" style="border-color:rgba(245,158,11,0.4);">
+        <div class="card-title">
+          <span style="color:#fcd34d;">Votos de Restrição (${votos.filter(v => v.status === 'Ativo').length} ativos • ${calc.activeVotosCount} selo(s))</span>
+          <button class="small gold" onclick="addBlankVoto()">+ Novo Voto</button>
+        </div>
+        <p class="muted" style="margin:0 0 6px;">Referência do nível (p. 369): normalmente até <b>${calc.votosLimit} voto(s)</b> pelo seu Bônus de Maestria (+${calc.maestria})${calc.isRestringido ? ' (Restringidos normalmente não usam votos)' : ''}. <b>Sem limite obrigatório:</b> adicione quantos votos precisar.</p>
+        <div class="seal-slots">${sealHtml}</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Modelos Prontos do Livro (1 Clique)</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${VOTO_PRESETS.map((vp, i) => `<button class="small cyan" onclick="addPresetVoto(${i})" title="${esc(vp.benefit)}">+ ${esc(vp.name)}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+    ${votos.map((v, idx) => {
+      const boxCls = v.status === 'Ativo' ? 'voto-ativo' : v.status === 'Quebrado' ? 'voto-quebrado' : '';
+      const hasHoraExtra = (v.effects || []).some(e => e.type === 'horaExtra');
+      return `
+        <div class="item-box ${boxCls}" style="padding:14px; margin-bottom:12px;">
+          <div class="item-top" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.06);">
+            <strong class="detail-link" onclick="openDetailModal('voto', ${idx})">${esc(v.name || 'Voto de Restrição')} <span class="info-dot">ⓘ</span></strong>
+            <div class="btn-pair">
+              <span class="pill">${esc(v.type || 'Voto Próprio')}</span>
+              <span class="pill ${v.status === 'Ativo' ? 'gold' : v.status === 'Quebrado' ? 'red' : ''}">${esc(v.status || 'Ativo')}</span>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <div class="field"><label>Nome do Voto</label><input type="text" value="${esc(v.name)}" oninput="setVotoFieldLive(${idx}, 'name', this.value)" /></div>
+            <div class="field"><label>Tipo</label><select onchange="setVotoField(${idx}, 'type', this.value)">${['Voto Próprio', 'Voto Contratual', 'Voto Emergencial', 'Restrição Celeste'].map(tp => `<option ${v.type === tp ? 'selected' : ''}>${tp}</option>`).join('')}</select></div>
+            <div class="field"><label>Status</label><div style="display:flex; gap:6px;"><select onchange="setVotoField(${idx}, 'status', this.value)">${['Ativo', 'Em Espera', 'Quebrado'].map(st => `<option ${v.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select><button class="small danger" onclick="removeVoto(${idx})">Excluir</button></div></div>
+          </div>
+          <div class="grid-2" style="margin-bottom:10px;">
+            <div class="field"><label>Partes Envolvidas</label><input type="text" value="${esc(v.parties || '')}" oninput="setVotoFieldLive(${idx}, 'parties', this.value)" /></div>
+            ${hasHoraExtra ? `<div class="field"><label>Estado de Hora Extra</label><div class="btn-pair"><button class="small ${v.mode === 'trabalho' ? 'danger' : ''}" onclick="setVotoField(${idx}, 'mode', 'trabalho')">Trabalho (80% PE)</button><button class="small ${v.mode !== 'trabalho' ? 'gold' : ''}" onclick="setVotoField(${idx}, 'mode', 'extra')">Hora Extra (120% PE)</button></div></div>` : '<div></div>'}
+          </div>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <div class="field"><label>Condição / Restrição</label><textarea oninput="setVotoFieldLive(${idx}, 'condition', this.value)">${esc(v.condition || '')}</textarea></div>
+            <div class="field"><label>Benefício Recebido</label><textarea oninput="setVotoFieldLive(${idx}, 'benefit', this.value)">${esc(v.benefit || '')}</textarea></div>
+            <div class="field"><label>Penalidade por Quebra</label><textarea oninput="setVotoFieldLive(${idx}, 'penalty', this.value)">${esc(v.penalty || '')}</textarea></div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <span class="small-text" style="font-weight:700;">Modificadores Automáticos (quando Ativo)</span>
+              <div class="btn-pair">
+                <button class="small gold" onclick="detectVotoEffects(${idx})">✨ Detectar do Texto</button>
+                <button class="small cyan" onclick="addVotoEffect(${idx})">+ Adicionar Modificador</button>
+              </div>
+            </div>
+            ${(v.effects || []).map((ef, ei) => `
+              <div class="voto-eff-row">
+                <select onchange="setVotoEff(${idx}, ${ei}, 'type', this.value)">
+                  <option value="none" ${ef.type === 'none' ? 'selected' : ''}>Apenas registro</option>
+                  <option value="dmgDice" ${ef.type === 'dmgDice' ? 'selected' : ''}>+ Dados de Dano (Todos)</option>
+                  <option value="weaponDice" ${ef.type === 'weaponDice' ? 'selected' : ''}>+ Dados de Dano (Armas/Punhos)</option>
+                  <option value="techDmgDice" ${ef.type === 'techDmgDice' ? 'selected' : ''}>+ Dados de Dano (Técnicas)</option>
+                  <option value="unarmedDice" ${ef.type === 'unarmedDice' ? 'selected' : ''}>+ Dados de Dano (Desarmado)</option>
+                  <option value="dmgDieStep" ${ef.type === 'dmgDieStep' ? 'selected' : ''}>+ Passo de Dado de Dano</option>
+                  <option value="extraDmgDice" ${ef.type === 'extraDmgDice' ? 'selected' : ''}>+ Dano Extra (ex: 1d6)</option>
+                  <option value="allDmgBonus" ${ef.type === 'allDmgBonus' ? 'selected' : ''}>+ Bônus de Dano Fixo</option>
+                  <option value="allHitBonus" ${ef.type === 'allHitBonus' ? 'selected' : ''}>+ Bônus de Acerto</option>
+                  <option value="critBonus" ${ef.type === 'critBonus' ? 'selected' : ''}>+ Margem de Crítico</option>
+                  <option value="rd" ${ef.type === 'rd' ? 'selected' : ''}>+ Redução de Dano (RD)</option>
+                  <option value="peMax" ${ef.type === 'peMax' ? 'selected' : ''}>+ PE Máximo</option>
+                  <option value="peMultiplier" ${ef.type === 'peMultiplier' ? 'selected' : ''}>× Multiplicador PE</option>
+                  <option value="vigorBonus" ${ef.type === 'vigorBonus' ? 'selected' : ''}>+ Vigor</option>
+                  <option value="pvMax" ${ef.type === 'pvMax' ? 'selected' : ''}>+ PV Máximo</option>
+                  <option value="cdBonus" ${ef.type === 'cdBonus' ? 'selected' : ''}>+ Bônus na CD</option>
+                  <option value="ca" ${ef.type === 'ca' ? 'selected' : ''}>+ Defesa (CA)</option>
+                  <option value="movimento" ${ef.type === 'movimento' ? 'selected' : ''}>+ Movimento (m)</option>
+                  <option value="iniciativa" ${ef.type === 'iniciativa' ? 'selected' : ''}>+ Iniciativa</option>
+                  <option value="atencao" ${ef.type === 'atencao' ? 'selected' : ''}>+ Atenção</option>
+                  <option value="attr" ${ef.type === 'attr' ? 'selected' : ''}>+ Atributo</option>
+                  <option value="attrMaxCap" ${ef.type === 'attrMaxCap' ? 'selected' : ''}>Limitar Atributo (máx)</option>
+                  <option value="skillBonus" ${ef.type === 'skillBonus' ? 'selected' : ''}>+ Perícia</option>
+                  <option value="horaExtra" ${ef.type === 'horaExtra' ? 'selected' : ''}>Regra: Hora Extra (80%/120%)</option>
+                  <option value="revelandoMaoCD" ${ef.type === 'revelandoMaoCD' ? 'selected' : ''}>Regra: Revelando a Mão (+CD)</option>
+                </select>
+                ${(ef.type === 'attr' || ef.type === 'attrMaxCap') ? `<select onchange="setVotoEff(${idx}, ${ei}, 'target', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${ef.target === a.key ? 'selected' : ''}>${a.short}</option>`).join('')}</select>` : ''}
+                ${ef.type === 'skillBonus' ? `<select onchange="setVotoEff(${idx}, ${ei}, 'target', this.value)">${SKILLS_DEF.map(s => `<option value="${s.name}" ${ef.target === s.name ? 'selected' : ''}>${s.name}</option>`).join('')}</select>` : ''}
+                ${ef.type === 'extraDmgDice' ? `<input type="text" placeholder="1d6" value="${esc(ef.value || '1d6')}" onchange="setVotoEff(${idx}, ${ei}, 'value', this.value.trim())" />` : (!['none', 'horaExtra', 'revelandoMaoCD'].includes(ef.type) ? `<input type="number" step="0.1" value="${ef.value ?? 0}" onchange="setVotoEff(${idx}, ${ei}, 'value', +this.value||0)" />` : '')}
+                <button class="small danger" onclick="removeVotoEffect(${idx}, ${ei})">✕</button>
+              </div>
+            `).join('') || '<div class="small-text">Nenhum modificador automático configurado.</div>'}
+          </div>
+        </div>
+      `;
+    }).join('') || '<div class="card muted">Nenhum voto de restrição registrado ainda.</div>'}
+  `;
+}
+
+// ---------------- PAGE 9: APARÊNCIA & HISTÓRIA ----------------
+function renderPageHistoria(c) {
+  const ap = c.appearance || {};
+  const fields = [
+    ['idade', 'Idade'], ['altura', 'Altura'], ['peso', 'Peso'], ['genero', 'Gênero'],
+    ['cabelos', 'Cabelos'], ['olhos', 'Olhos'], ['pele', 'Pele'], ['aura', 'Cor / Aspecto da Aura'],
+    ['roupas', 'Roupas'], ['tamanho', 'Tamanho'], ['marcas', 'Marcas / Cicatrizes']
+  ];
+  return `
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">Aparência &amp; Personalidade</div>
+        <div class="grid-3" style="margin-bottom:12px;">
+          ${fields.map(([k, lbl]) => `<div class="field"><label>${lbl}</label><input type="text" value="${esc(ap[k] || '')}" oninput="setAppField('${k}', this.value)" /></div>`).join('')}
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Traços de Personalidade</label><textarea oninput="setAppField('tracos', this.value)">${esc(ap.tracos || '')}</textarea></div>
+          <div class="field"><label>Ideais</label><textarea oninput="setAppField('ideais', this.value)">${esc(ap.ideais || '')}</textarea></div>
+          <div class="field"><label>Ligações</label><textarea oninput="setAppField('ligacoes', this.value)">${esc(ap.ligacoes || '')}</textarea></div>
+          <div class="field"><label>Defeitos</label><textarea oninput="setAppField('defeitos', this.value)">${esc(ap.defeitos || '')}</textarea></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">História do Personagem</div>
+        <textarea style="min-height:390px;" oninput="setAppField('historia', this.value)">${esc(ap.historia || '')}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- PAGE 10: COMPÊNDIO ----------------
+function renderPageCompendio() {
+  const tabs = [
+    ['techniques', `Técnicas (${window.CATALOG?.techniques?.length || 0})`],
+    ['techSkills', `Hab. Técnica/Estilo (${window.CATALOG?.techSkills?.length || 0})`],
+    ['shikigamiPresets', `Invocações (${window.CATALOG?.shikigamiPresets?.length || 0})`],
+    ['shikigamiActions', `Ações Invoc. (${window.CATALOG?.shikigamiActions?.length || 0})`],
+    ['shikigamiFeatures', `Caract. Invoc. (${window.CATALOG?.shikigamiFeatures?.length || 0})`],
+    ['talents', `Talentos (${window.CATALOG?.talents?.length || 0})`],
+    ['aptitudes', `Aptidões (${window.CATALOG?.aptitudes?.length || 0})`],
+    ['weapons', `Armas (${window.CATALOG?.weapons?.length || 0})`],
+    ['specialItems', `Itens (${window.CATALOG?.specialItems?.length || 0})`],
+    ['anatomies', `Anatomias (${window.CATALOG?.anatomies?.length || 0})`],
+    ['dadivas', `Dádivas (${window.CATALOG?.dadivas?.length || 0})`],
+    ['kits', `Kits (${window.CATALOG?.kits?.length || 0})`],
+    ['conditions', `Condições (${window.CATALOG?.conditions?.length || 0})`],
+    ['origens', 'Origens & Clãs']
+  ];
+  const q = compFilter.toLowerCase();
+  let body = '';
+  if (compTab === 'origens') {
+    body = Object.entries(ORIGINS).map(([k, v]) => `<div class="item-box"><strong>${esc(k)}</strong><div class="muted">${esc(v.summary)}</div></div>`).join('')
+      + Object.entries(CLANS).map(([k, v]) => `<div class="item-box"><strong>${esc(k)}</strong> <span class="pill cyan">Técnicas: ${esc(v.techniques.join(', '))}</span><div class="muted">${esc(v.desc)}</div></div>`).join('');
+  } else {
+    const allList = window.CATALOG?.[compTab] || [];
+    const list = allList
+      .map((x, realIdx) => ({ x, realIdx }))
+      .filter(({ x }) =>
+        !q || x.name.toLowerCase().includes(q) || (x.desc || x.basicDesc || '').toLowerCase().includes(q) || (x.category || x.cat || x.skill || x.source || x.grade || '').toLowerCase().includes(q)
+      );
+    body = list.map(({ x, realIdx }) => `
+      <div class="item-box">
+        <div class="item-top">
+          <strong class="detail-link" onclick="openDetailModal('catalog', '${esc(compTab)}', ${realIdx})">${esc(x.name)} <span class="info-dot">ⓘ</span></strong>
+          <div class="btn-pair">
+            ${x.category || x.cat || x.source || x.grade || x.actionType ? `<span class="pill">${esc(x.category || x.cat || x.source || x.grade || x.actionType)}</span>` : ''}
+            ${x.level !== undefined ? `<span class="pill cyan">Nív ${x.level}</span>` : ''}
+            ${x.prereq ? `<span class="pill gold">Req: ${esc(x.prereq)}</span>` : ''}
+            ${x.dmg ? `<span class="pill cyan">${esc(x.dmg)}</span>` : ''}
+            ${x.cost ? `<span class="pill green">Custo ${x.cost}</span>` : ''}
+          </div>
+        </div>
+        <div class="muted">${esc(x.desc || x.basicDesc || x.props || (x.attrs ? `FOR ${x.attrs.for} DES ${x.attrs.des} CON ${x.attrs.con} INT ${x.attrs.int} SAB ${x.attrs.sab} CAR ${x.attrs.car}` : ''))}</div>
+      </div>
+    `).join('');
+  }
+  return `
+    <div class="card">
+      <div class="card-title">Compêndio Completo — Livro Básico v2.0 &amp; Enciclopédia Amaldiçoada</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+        <input type="text" style="max-width:290px;" placeholder="Pesquisar no livro..." value="${esc(compFilter)}" oninput="compFilter=this.value; updateCompendiumBody()" />
+        ${tabs.map(([id, lbl]) => `<button class="small ${compTab === id ? 'primary' : ''}" onclick="compTab='${id}'; renderActiveOnly()">${lbl}</button>`).join('')}
+      </div>
+      <div id="compBody">${body}</div>
+    </div>
+  `;
+}
+
+function updateCompendiumBody() {
+  const el = document.getElementById('compBody');
+  if (!el) return;
+  const temp = document.createElement('div');
+  temp.innerHTML = renderPageCompendio();
+  const fresh = temp.querySelector('#compBody');
+  if (fresh) el.innerHTML = fresh.innerHTML;
+}
+
+function renderActiveOnly() {
+  renderActivePage(currentChar(), computeSheet(currentChar()));
+}
+
+// ---------------- FULL-PAGE CATALOG SELECTOR (+ DO LIVRO) ----------------
+let catModalType = null;
+let catSearch = '';
+let catFilterLevel = null;
+let catFilterTech = 'all';
+let catFilterSpec = 'owned';
+let catTargetShikiIdx = null;
+let pendingCatIdx = null;
+
+function openCatalogModal(type, levelFilter = null, shikiIdx = null) {
+  const c = currentChar();
+  catModalType = type;
+  catSearch = '';
+  catFilterLevel = levelFilter;
+  catTargetShikiIdx = shikiIdx;
+  if (type === 'techSkills') {
+    const tName = c?.technique?.name || '';
+    const hasMatch = (window.CATALOG?.techSkills || []).some(sk => sk.category === tName);
+    catFilterTech = hasMatch ? tName : 'all';
+  }
+  if (type === 'specAbilities') {
+    catFilterSpec = 'owned';
+  }
+  renderCatalogOverlay();
+}
+
+function getCatalogItems(type) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  if (type === 'specAbilities') {
+    const allSpecs = window.CATALOG?.specAbilities || {};
+    if (catFilterSpec === 'all') {
+      return Object.entries(allSpecs).flatMap(([sp, arr]) => (arr || []).map(a => ({ ...a, _spec: sp, category: sp })));
+    }
+    if (catFilterSpec === 'owned') {
+      return (calc.ownedSpecs || [c.spec]).flatMap(sp => (allSpecs[sp] || []).map(a => ({ ...a, _spec: sp, category: sp })));
+    }
+    return (allSpecs[catFilterSpec] || []).map(a => ({ ...a, _spec: catFilterSpec, category: catFilterSpec }));
+  }
+  return window.CATALOG?.[type] || [];
+}
+
+function renderCatalogOverlay() {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const titleMap = {
+    techniques: 'Selecionar Técnica — Enciclopédia Amaldiçoada & Livro Básico',
+    techSkills: 'Adicionar Habilidade de Técnica / Estilo do Livro',
+    talents: 'Adicionar Talento do Livro',
+    aptitudes: 'Adicionar Aptidão Amaldiçoada do Livro',
+    specAbilities: 'Adicionar Habilidade de Especialização (Livre)',
+    weapons: 'Adicionar Arma do Livro (incl. Grau Especial)',
+    specialItems: 'Adicionar Item Especial do Livro',
+    anatomies: 'Adicionar Característica de Anatomia',
+    dadivas: 'Adicionar Dádiva do Céu',
+    shikigamiPresets: 'Invocações Canônicas — Enciclopédia Amaldiçoada',
+    shikigamiActions: 'Adicionar Ação de Invocação (p. 215)',
+    shikigamiFeatures: 'Adicionar Característica de Invocação (pp. 216–217)',
+    kits: 'Adicionar Kit de Ferramentas (LB pp. 164–167)'
+  };
+  const items = getCatalogItems(catModalType);
+  const filtered = filterCatalog(items);
+  const techCats = Array.from(new Set((window.CATALOG?.techSkills || []).map(s => s.category).filter(Boolean))).sort();
+
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>${esc(titleMap[catModalType] || 'Catálogo do Livro')}</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <input type="text" style="flex:1 1 220px;" placeholder="Filtrar por nome, categoria ou descrição..." value="${esc(catSearch)}" oninput="catSearch=this.value; updateCatalogOverlayList()" />
+          ${catModalType === 'techSkills' ? `
+            <select style="width:auto; max-width:240px;" onchange="catFilterTech=this.value; updateCatalogOverlayList()">
+              <option value="all" ${catFilterTech === 'all' ? 'selected' : ''}>Todas as Técnicas (${(window.CATALOG?.techSkills || []).length})</option>
+              ${techCats.map(tc => `<option value="${esc(tc)}" ${catFilterTech === tc ? 'selected' : ''}>${esc(tc)}</option>`).join('')}
+            </select>
+            <select style="width:auto;" onchange="catFilterLevel=this.value===''?null:+this.value; updateCatalogOverlayList()">
+              <option value="" ${catFilterLevel === null ? 'selected' : ''}>Todos os Níveis</option>
+              ${[0, 1, 2, 3, 4, 5].map(l => `<option value="${l}" ${catFilterLevel === l ? 'selected' : ''}>Nível ${l}</option>`).join('')}
+            </select>
+          ` : ''}
+          ${catModalType === 'specAbilities' ? `
+            <select style="width:auto; max-width:240px;" onchange="catFilterSpec=this.value; renderCatalogOverlay()">
+              <option value="owned" ${catFilterSpec === 'owned' ? 'selected' : ''}>Minhas Especializações</option>
+              <option value="all" ${catFilterSpec === 'all' ? 'selected' : ''}>Todas as Especializações</option>
+              ${Object.keys(SPECS).map(sp => `<option value="${esc(sp)}" ${catFilterSpec === sp ? 'selected' : ''}>${esc(sp)}</option>`).join('')}
+            </select>
+          ` : ''}
+        </div>
+        ${catModalType === 'techniques' ? `<p class="small-text" style="margin:8px 0 0;"><b>${(window.CATALOG?.techniques || []).length} técnicas disponíveis</b> (26 da Enciclopédia Amaldiçoada + Seis Olhos + Arsenal Marcial + Novo Estilo da Sombra). Clique em <b>Aplicar Base</b> para usar só a descrição/domínio, ou <b>Aplicar + Tudo</b> para importar também todas as habilidades e invocações canônicas!</p>` : ''}
+        <div class="small-text" style="margin:6px 0 0;">Todos os itens podem ser adicionados livremente — requerimentos são apenas informativos.</div>
+        <div class="catalog-list-flow" id="catalogOverlayList">
+          ${buildCatalogListHtml(items, filtered, c, calc)}
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function filterCatalog(items) {
+  const q = catSearch.toLowerCase();
+  return items.filter(it => {
+    if (catModalType === 'techSkills') {
+      if (catFilterLevel !== null && it.level !== catFilterLevel) return false;
+      if (catFilterTech && catFilterTech !== 'all' && it.category !== catFilterTech) return false;
+    }
+    if (!q) return true;
+    return (it.name || '').toLowerCase().includes(q)
+      || (it.desc || it.basicDesc || '').toLowerCase().includes(q)
+      || (it.category || it.cat || it.source || it.grade || '').toLowerCase().includes(q);
+  });
+}
+
+function buildCatalogListHtml(items, filtered, c, calc) {
+  return filtered.map(it => {
+    const pr = it.prereq ? checkPrereq(it.prereq, c, calc, it._spec || null) : { ok: true, reason: '' };
+    const realIdx = items.indexOf(it);
+    const hasAuto = !!(it.auto || (it.effects && it.effects.length) || it.gradeScale);
+    if (catModalType === 'techniques') {
+      const skCount = (it.skills || []).length;
+      const invCount = (it.invocations || []).length;
+      return `
+        <div class="item-box" style="margin:0;">
+          <div class="item-top">
+            <div>
+              <strong>${esc(it.name)}</strong>
+              <span class="pill">${esc(it.source || '')}</span>
+              <span class="pill cyan">${skCount} hab.</span>
+              ${it.domainName ? `<span class="pill gold">Domínio</span>` : ''}
+              ${invCount ? `<span class="pill green">${invCount} invocaç.</span>` : ''}
+            </div>
+            <div class="btn-pair">
+              <button class="small" onclick="applyBookTechnique(${realIdx}, false)">Aplicar Base</button>
+              <button class="small primary" onclick="applyBookTechnique(${realIdx}, true)">Aplicar + Tudo</button>
+            </div>
+          </div>
+          <div class="muted">${esc((it.basicDesc || '').slice(0, 320))}${(it.basicDesc || '').length > 320 ? '…' : ''}</div>
+        </div>
+      `;
+    }
+    if (catModalType === 'shikigamiPresets') {
+      return `
+        <div class="item-box" style="margin:0;">
+          <div class="item-top">
+            <div>
+              <strong>${esc(it.name)}</strong>
+              <span class="pill cyan">${esc(it.grade)}</span>
+              <span class="pill gold">${it.cost} PE</span>
+              <span class="pill">${esc(it.source)}</span>
+            </div>
+            <button class="small primary" onclick="pickCatalogItem(${realIdx})">Invocar / Adicionar</button>
+          </div>
+          <div class="small-text">FOR ${it.attrs.for} • DES ${it.attrs.des} • CON ${it.attrs.con} • INT ${it.attrs.int} • SAB ${it.attrs.sab} • CAR ${it.attrs.car} — ${(it.actionsList || []).length} ação(ões), ${(it.featuresList || []).length} característica(s)</div>
+        </div>
+      `;
+    }
+    return `
+      <div class="item-box" style="margin:0;">
+        <div class="item-top">
+          <div>
+            <strong>${esc(it.name)}</strong>
+            ${it.category || it.cat || it.source || it.actionType ? `<span class="pill">${esc(it.category || it.cat || it.source || it.actionType)}</span>` : ''}
+            ${it.level !== undefined ? `<span class="pill cyan">Nív ${it.level}</span>` : ''}
+            ${it.dmg ? `<span class="pill gold">${esc(it.dmg)}</span>` : ''}
+            ${hasAuto ? '<span class="pill green">Auto</span>' : ''}
+            ${it.prereq ? `<span class="pill ${pr.ok ? 'green' : 'gold'}">${pr.ok ? `Req: ${esc(it.prereq)} ✓` : `Req: ${esc(it.prereq)} (falta: ${esc(pr.reason)}) — livre`}</span>` : ''}
+          </div>
+          <button class="small primary" onclick="pickCatalogItem(${realIdx})">Adicionar</button>
+        </div>
+        <div class="muted">${esc(it.desc || it.basicDesc || `${it.dmg} | Crit ${it.crit} | ${it.props}`)}</div>
+      </div>
+    `;
+  }).join('') || '<div class="muted">Nenhum item encontrado.</div>';
+}
+
+function updateCatalogOverlayList() {
+  const box = document.getElementById('catalogOverlayList');
+  if (!box) return;
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const items = getCatalogItems(catModalType);
+  box.innerHTML = buildCatalogListHtml(items, filterCatalog(items), c, calc);
+}
+
+function applyBookTechnique(idx, importAll) {
+  const c = currentChar();
+  const it = (window.CATALOG?.techniques || [])[idx];
+  if (!it) return;
+  c.technique.name = it.name;
+  c.technique.keyAttr = it.keyAttr || c.technique.keyAttr;
+  c.technique.skill = it.skill || c.technique.skill;
+  c.technique.basicDesc = it.basicDesc || '';
+  if (it.domainName) c.technique.domainName = it.domainName;
+  if (it.domainDesc) c.technique.domainDesc = it.domainDesc;
+  if (it.domainType) c.technique.domainType = it.domainType;
+  c.technique.domainCostOverride = it.domainCostOverride !== undefined ? it.domainCostOverride : null;
+  const pr = it.domainPresets || {};
+  c.technique.domainAmpDmg = !!pr.ampDmg;
+  c.technique.domainAmpCD = !!pr.ampCD;
+  c.technique.domainAmpIgnoreRD = !!pr.ampIgnoreRD;
+  c.technique.domainEnvDmg = !!pr.envDmg;
+  c.technique.domainEnvSlow = !!pr.envSlow;
+  c.technique.domainEnvCond = !!pr.envCond;
+  c.technique.domainActive = false;
+  c.technique.domainRound = 0;
+  c.technique.domainSizeDelta = 0;
+  c.technique.domainInverted = false;
+
+  let addedSkills = 0, addedInvs = 0;
+  if (importAll) {
+    if (Array.isArray(it.skills)) {
+      it.skills.forEach(s => {
+        c.technique.skills.push({
+          id: 'ts_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          ...JSON.parse(JSON.stringify(s)),
+          manualDmgOverride: '',
+          active: true,
+          isCustom: false
+        });
+        addedSkills++;
+      });
+    }
+    if (Array.isArray(it.invocations) && it.invocations.length) {
+      it.invocations.forEach(invName => {
+        const preset = (window.CATALOG?.shikigamiPresets || []).find(p => p.name === invName);
+        if (preset) {
+          c.shikigamis.push(JSON.parse(JSON.stringify({ ...preset, pvCur: null })));
+          addedInvs++;
+        }
+      });
+    }
+  }
+  showNoticeToast(
+    'Técnica aplicada!',
+    importAll ? `${it.name}: ${addedSkills} habilidade(s)${addedInvs ? ` e ${addedInvs} invocação(ões)` : ''} importadas.` : `${it.name} definida como base.`,
+    'success'
+  );
+  closeOverlay();
+}
+
+function pickCatalogItem(idx) {
+  const c = currentChar();
+  pendingCatIdx = idx;
+  const items = getCatalogItems(catModalType);
+  const it = items[idx];
+  if (!it) return;
+
+  if (catModalType === 'techSkills') {
+    c.technique.skills.push({
+      id: 'ts_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      name: it.name,
+      level: it.level ?? (catFilterLevel ?? 1),
+      type: it.type || 'Dano',
+      action: it.action || 'Comum',
+      range: it.range || '12m',
+      area: it.area || '-',
+      dmg: it.dmg || '',
+      manualDmgOverride: '',
+      costOverride: it.costOverride ?? null,
+      desc: it.desc || '',
+      effects: JSON.parse(JSON.stringify(it.effects || [])),
+      active: true,
+      isCustom: false
+    });
+    closeOverlay();
+    return;
+  }
+
+  if (catModalType === 'shikigamiPresets') {
+    c.shikigamis.push(JSON.parse(JSON.stringify({ ...it, pvCur: null })));
+    showNoticeToast('Invocação adicionada!', `${it.name} pronta na aba Invocações.`, 'success');
+    closeOverlay();
+    return;
+  }
+  if (catModalType === 'shikigamiActions' && catTargetShikiIdx !== null && c.shikigamis[catTargetShikiIdx]) {
+    const sh = c.shikigamis[catTargetShikiIdx];
+    sh.actionsList = Array.isArray(sh.actionsList) ? sh.actionsList : [];
+    sh.actionsList.push(JSON.parse(JSON.stringify({ ...it, active: true, isCustom: false, manualDmgOverride: '' })));
+    closeOverlay();
+    return;
+  }
+  if (catModalType === 'shikigamiFeatures' && catTargetShikiIdx !== null && c.shikigamis[catTargetShikiIdx]) {
+    const sh = c.shikigamis[catTargetShikiIdx];
+    sh.featuresList = Array.isArray(sh.featuresList) ? sh.featuresList : [];
+    sh.featuresList.push(JSON.parse(JSON.stringify({ ...it, active: true, isCustom: false })));
+    closeOverlay();
+    return;
+  }
+
+  if (catModalType === 'talents') {
+    if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
+    c.talents.push({ name: it.name, desc: it.desc, active: true, isCustom: false });
+  } else if (catModalType === 'aptitudes') {
+    c.aptitudes.push({ name: it.name, category: it.category, desc: it.desc, active: true, isCustom: false });
+  } else if (catModalType === 'specAbilities') {
+    if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
+    c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: true, isCustom: false });
+  } else if (catModalType === 'weapons') {
+    c.weapons.push({
+      id: 'w_' + Date.now(), name: it.name, cat: it.cat, group: it.group, dmg: it.dmg, crit: it.crit, type: it.type, props: it.props,
+      attr: it.attr || 'for', skill: it.ranged ? 'Pontaria' : 'Luta', ranged: !!it.ranged, hasMaestria: true,
+      cursedProps: [...(it.cursedProps || [])], equipped: true, spaces: 1,
+      customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: ''
+    });
+  } else if (catModalType === 'specialItems') {
+    if (it.auto?.choiceType) { showChoiceScreen(it.name, it.desc, it.auto); return; }
+    c.inventory.push({
+      id: 'i_' + Date.now(), name: it.name, cat: it.cat, qty: 1, spaces: it.spaces || 1,
+      cost: it.cost, equipped: ['Acessório', 'Escudo (Grau Especial)', 'Uniforme (Grau Especial)'].includes(it.cat), active: true, desc: it.desc
+    });
+  } else if (catModalType === 'anatomies') {
+    if (it.choiceType === 'skill') { showChoiceScreen(it.name, it.desc, { choiceType: 'skill', choiceLabel: 'Escolha a Perícia (+2)' }); return; }
+    c.originChoices.anatomies.push({ name: it.name, desc: it.desc, choice: '', active: true });
+  } else if (catModalType === 'dadivas') {
+    c.originChoices.dadivas.push({ name: it.name, desc: it.desc, active: true });
+  } else if (catModalType === 'kits') {
+    c.kits = Array.isArray(c.kits) ? c.kits : [];
+    c.kits.push({
+      name: it.name,
+      skill: it.oficio || it.skill || 'Ofício',
+      craftCds: it.craftCds || null,
+      craftType: it.craftType || '',
+      buffKind: it.buffKind || 'craft',
+      desc: it.desc || '',
+      active: true,
+      isCustom: false
+    });
+    showNoticeToast('Kit adicionado!', `${it.name} (${it.oficio || it.skill || 'Ofício'}) concede Maestria automática.`, 'success');
+  }
+  closeOverlay();
+}
+
+function showChoiceScreen(name, desc, auto) {
+  const allSkills = SKILLS_DEF.map(s => s.name);
+  const aptKeys = [['energia', 'Energia'], ['controle', 'Controle e Leitura'], ['barreira', 'Barreira'], ['dominio', 'Domínio'], ['reversa', 'Energia Reversa']];
+  let fieldsHtml = '';
+
+  if (auto.choiceType === 'attribute') {
+    fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'choiceList' || auto.choiceType === 'skillTR') {
+    fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${auto.choices.map(ch => `<option value="${esc(ch)}">${esc(ch.length === 3 ? ch.toUpperCase() : ch)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'skill') {
+    fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'aptitude') {
+    fieldsHtml = `<div class="field"><label>${esc(auto.choiceLabel)}</label><select id="choiceSel1">${aptKeys.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'twoAttributes') {
+    fieldsHtml = `<div class="field"><label>Atributo 1</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Atributo 2</label><select id="choiceSel2">${ATTRS.map((a, i) => `<option value="${a.key}" ${i === 1 ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'twoPhysicalAttrs') {
+    const phys = ATTRS.filter(a => auto.choices.includes(a.key));
+    fieldsHtml = `<div class="field"><label>Atributo Físico 1</label><select id="choiceSel1">${phys.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Atributo Físico 2</label><select id="choiceSel2">${phys.map((a, i) => `<option value="${a.key}" ${i === 1 ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'twoSkills') {
+    fieldsHtml = `<div class="field"><label>Perícia 1</label><select id="choiceSel1">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2</label><select id="choiceSel2">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
+  } else if (auto.choiceType === 'attrAndTwoSkills') {
+    fieldsHtml = `<div class="field"><label>Atributo (+1)</label><select id="choiceSel1">${ATTRS.map(a => `<option value="${a.key}">${a.name}</option>`).join('')}</select></div><div class="field"><label>Perícia 1 (Maestria)</label><select id="choiceSel2">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div><div class="field"><label>Perícia 2 (Maestria)</label><select id="choiceSel3">${allSkills.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>`;
+  }
+
+  openOverlay(`
+    <div class="overlay-view" style="max-width:680px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>Configurar: ${esc(name)}</h2>
+        <button class="small" onclick="renderCatalogOverlay()">← Voltar</button>
+      </div>
+      <div class="overlay-body">
+        <p class="muted" style="margin-top:0;">${esc(desc)}</p>
+        <div class="grid-2">${fieldsHtml}</div>
+        <div class="overlay-footer">
+          <button onclick="renderCatalogOverlay()">Voltar</button>
+          <button class="primary" onclick="confirmCatalogChoice()">Confirmar &amp; Aplicar na Ficha</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function confirmCatalogChoice() {
+  const c = currentChar();
+  const c1 = document.getElementById('choiceSel1')?.value || '';
+  const c2 = document.getElementById('choiceSel2')?.value || '';
+  const c3 = document.getElementById('choiceSel3')?.value || '';
+  const it = getCatalogItems(catModalType)[pendingCatIdx];
+
+  if (catModalType === 'talents') c.talents.push({ name: it.name, choice: c1, choice2: c2, choice3: c3, desc: it.desc, active: true, isCustom: false });
+  else if (catModalType === 'specAbilities') c.specAbilities.push({ name: it.name, spec: it._spec || c.spec, choice: c1, choice2: c2, curUses: 0, maxUses: 0, cost: '-', desc: it.desc, active: true, isCustom: false });
+  else if (catModalType === 'specialItems') c.inventory.push({ id: 'i_' + Date.now(), name: it.name, cat: it.cat, qty: 1, spaces: it.spaces || 1, cost: it.cost, equipped: true, active: true, choice: c1, desc: it.desc });
+  else if (catModalType === 'anatomies') c.originChoices.anatomies.push({ name: it.name, desc: it.desc, choice: c1, active: true });
+  closeOverlay();
+}
+
+// ---------------- UNIVERSAL CREATOR & EDITOR (AUTO-DETECT + MODIFIER BUILDER) ----------------
+let editorState = null;
+
+function openUniversalEditor(kind, editIndex = null, opts = {}) {
+  const c = currentChar();
+  let item = null;
+  const shikiIdx = opts.shikiIdx ?? null;
+  let shikiGrade = null;
+  if (shikiIdx !== null && c.shikigamis[shikiIdx]) {
+    shikiGrade = c.shikigamis[shikiIdx].grade || '4º Grau';
+  }
+  if (editIndex !== null) {
+    if (kind === 'techSkill') item = c.technique.skills[editIndex];
+    else if (kind === 'talent') item = c.talents[editIndex];
+    else if (kind === 'specAbility') item = c.specAbilities[editIndex];
+    else if (kind === 'aptitude') item = c.aptitudes[editIndex];
+    else if (kind === 'item') item = c.inventory[editIndex];
+    else if (kind === 'anatomy') item = c.originChoices.anatomies[editIndex];
+    else if (kind === 'dadiva') item = c.originChoices.dadivas[editIndex];
+    else if (kind === 'shikiAction') item = c.shikigamis[shikiIdx]?.actionsList?.[editIndex];
+    else if (kind === 'shikiFeature') item = c.shikigamis[shikiIdx]?.featuresList?.[editIndex];
+    else if (kind === 'kit') {
+      const raw = (c.kits || [])[editIndex];
+      item = typeof raw === 'string' ? { name: raw, active: true } : raw;
+    } else if (kind === 'domainEffects') {
+      item = {
+        name: c.technique?.domainName || 'Efeitos Extras do Domínio',
+        desc: c.technique?.domainExtraDesc || '',
+        effects: c.technique?.domainEffects || [],
+        active: true
+      };
+    }
+  }
+
+  const isNew = kind === 'domainEffects' ? false : editIndex === null;
+  const resolvedEffs = kind === 'domainEffects'
+    ? (c.technique?.domainEffects || [])
+    : (item ? resolveItemEffects(kind, item, c.spec, shikiGrade) : []);
+  const defaultLv = opts.level ?? item?.level ?? 1;
+
+  editorState = {
+    kind,
+    editIndex,
+    shikiIdx,
+    isNew,
+    name: item?.name || '',
+    desc: item?.desc || '',
+    category: item?.category || item?.cat || (kind === 'aptitude' ? 'Aura' : kind === 'item' ? 'Acessório' : ''),
+    active: item ? item.active !== false : true,
+    // TechSkill specific
+    level: defaultLv,
+    type: item?.type || 'Dano',
+    action: item?.action || 'Comum',
+    costOverride: item?.costOverride !== undefined && item?.costOverride !== null ? item.costOverride : TECH_COST_BY_LV[defaultLv],
+    dmg: item ? (item.dmg || '') : (kind === 'techSkill' ? TECH_DMG_TR[defaultLv] : '2d8'),
+    manualDmgOverride: item?.manualDmgOverride || '',
+    range: item ? (item.range || '-') : (kind === 'techSkill' ? TECH_RANGE_BY_LV[defaultLv] : '1,5m'),
+    area: item?.area || '-',
+    isMarca: !!item?.isMarca,
+    isFocada: !!item?.isFocada,
+    isVariation: !!item?.isVariation,
+    // SpecAbility specific
+    cost: item?.cost || '-',
+    curUses: item?.curUses ?? 0,
+    maxUses: item?.maxUses ?? 0,
+    // Item specific
+    qty: item?.qty ?? 1,
+    spaces: item?.spaces ?? 1,
+    itemCost: item?.cost ?? 1,
+    equipped: item ? !!item.equipped : (kind === 'item'),
+    // Kit specific
+    kitSkill: item?.skill || item?.oficio || 'Ofício (Personalizado)',
+    craftType: item?.craftType || '',
+    // ShikiAction specific
+    actionType: item?.actionType || 'Complexa',
+    dmgType: item?.dmgType || 'Impacto',
+    attr: item?.attr || 'for',
+    skill: item?.skill || 'Luta',
+    crit: item?.crit || 20,
+    customBonusHit: item?.customBonusHit || 0,
+    customBonusDmg: item?.customBonusDmg || 0,
+    customBonusDice: item?.customBonusDice || 0,
+    // Effects
+    effects: JSON.parse(JSON.stringify(resolvedEffs))
+  };
+
+  renderUniversalEditor();
+}
+
+function getEditorTitle() {
+  const map = {
+    techSkill: editorState.isNew ? 'Criar Habilidade de Técnica' : 'Editar Habilidade de Técnica',
+    talent: editorState.isNew ? 'Criar Talento Personalizado' : 'Editar Talento',
+    specAbility: editorState.isNew ? 'Criar Habilidade de Especialização' : 'Editar Habilidade de Especialização',
+    aptitude: editorState.isNew ? 'Criar Aptidão Amaldiçoada' : 'Editar Aptidão Amaldiçoada',
+    item: editorState.isNew ? 'Criar Item Personalizado' : 'Editar Item',
+    anatomy: editorState.isNew ? 'Criar Característica de Anatomia' : 'Editar Anatomia',
+    dadiva: editorState.isNew ? 'Criar Dádiva do Céu' : 'Editar Dádiva do Céu',
+    shikiAction: editorState.isNew ? 'Criar Ação de Invocação' : 'Editar Ação de Invocação',
+    shikiFeature: editorState.isNew ? 'Criar Característica de Invocação' : 'Editar Característica de Invocação',
+    kit: editorState.isNew ? 'Criar Kit Personalizado' : 'Editar Kit',
+    domainEffects: 'Efeitos Extras da Expansão de Domínio'
+  };
+  return map[editorState.kind] || 'Editor';
+}
+
+function renderUniversalEditor() {
+  const es = editorState;
+  const detected = parsePortugueseModifiers(es.desc);
+
+  let specificFields = '';
+  if (es.kind === 'techSkill') {
+    specificFields = `
+      <div class="grid-3" style="margin-bottom:10px;">
+        <div class="field"><label>Nível da Habilidade (0–5)</label>
+          <select id="edLevel" onchange="editorState.level=+this.value; editorSuggestTech(); renderUniversalEditor();">
+            ${[0, 1, 2, 3, 4, 5].map(l => `<option value="${l}" ${es.level === l ? 'selected' : ''}>Nível ${l} (Base ${TECH_COST_BY_LV[l]} PE)</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Tipo</label>
+          <select id="edType" onchange="editorState.type=this.value; editorSuggestTech(); renderUniversalEditor();">
+            ${['Dano', 'Dano (Ataque)', 'Dano (Área)', 'Auxiliar', 'Curativa', 'Passiva', 'Técnica Marcial', 'Técnica Máxima'].map(tp => `<option ${es.type === tp ? 'selected' : ''}>${tp}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Ação</label>
+          <select onchange="editorState.action=this.value">
+            ${['Comum', 'Completa', 'Bônus', 'Reação', 'Livre', 'Passiva', 'Ação Comum', 'Ação Bônus', 'Ação Completa'].map(ac => `<option ${es.action === ac ? 'selected' : ''}>${ac}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Custo PE</label><input type="number" min="0" value="${es.costOverride}" oninput="editorState.costOverride=this.value===''?null:+this.value" /></div>
+        <div class="field"><label>Dano / Cura Base (ex: 3d8)</label><input type="text" value="${esc(es.dmg)}" oninput="editorState.dmg=this.value" /></div>
+        <div class="field"><label>Substituir Dano (Manual Override)</label><input type="text" value="${esc(es.manualDmgOverride)}" oninput="editorState.manualDmgOverride=this.value" placeholder="Vazio = automático" /></div>
+        <div class="field"><label>Alcance</label><input type="text" value="${esc(es.range)}" oninput="editorState.range=this.value" /></div>
+        <div class="field"><label>Área / Alvo</label><input type="text" value="${esc(es.area)}" oninput="editorState.area=this.value" /></div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.82rem; margin-bottom:10px;">
+        <label><input type="checkbox" ${es.isMarca ? 'checked' : ''} onchange="editorState.isMarca=this.checked" /> Marca Registrada (-1 PE, fora do máx)</label>
+        <label><input type="checkbox" ${es.isFocada ? 'checked' : ''} onchange="editorState.isFocada=this.checked" /> Habilidade Focada (Zenin)</label>
+        <label><input type="checkbox" ${es.isVariation ? 'checked' : ''} onchange="editorState.isVariation=this.checked" /> Variação de Liberação (fora do máx)</label>
+      </div>
+    `;
+  } else if (es.kind === 'shikiAction') {
+    specificFields = `
+      <div class="grid-3" style="margin-bottom:10px;">
+        <div class="field"><label>Tipo de Ação</label>
+          <select onchange="editorState.actionType=this.value">
+            ${['Complexa', 'Simples', 'Reação', 'Livre'].map(ac => `<option ${es.actionType === ac ? 'selected' : ''}>${ac}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Alcance</label><input type="text" value="${esc(es.range)}" oninput="editorState.range=this.value" /></div>
+        <div class="field"><label>Tipo de Dano / Cura</label><input type="text" value="${esc(es.dmgType)}" oninput="editorState.dmgType=this.value" placeholder="Impacto, Cortante, Cura..." /></div>
+        <div class="field"><label>Atributo</label>
+          <select onchange="editorState.attr=this.value">${ATTRS.map(a => `<option value="${a.key}" ${es.attr === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select>
+        </div>
+        <div class="field"><label>Perícia de Acerto</label>
+          <select onchange="editorState.skill=this.value">
+            ${['Luta', 'Pontaria', 'Feitiçaria', 'Atletismo', ''].map(s => `<option value="${s}" ${es.skill === s ? 'selected' : ''}>${s || '(Nenhuma / TR)'}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Crítico</label><input type="number" value="${es.crit || 20}" oninput="editorState.crit=+this.value||20" /></div>
+        <div class="field"><label>Dano / Cura Base (ex: 2d8)</label><input type="text" value="${esc(es.dmg)}" oninput="editorState.dmg=this.value" /></div>
+        <div class="field"><label>Substituir Dano (Manual Override)</label><input type="text" value="${esc(es.manualDmgOverride)}" oninput="editorState.manualDmgOverride=this.value" placeholder="Vazio = automático" /></div>
+        <div class="field"><label>+ Dados de Dano (Manual)</label><input type="number" value="${es.customBonusDice || 0}" oninput="editorState.customBonusDice=+this.value||0" /></div>
+        <div class="field"><label>+ Acerto Extra (Manual)</label><input type="number" value="${es.customBonusHit || 0}" oninput="editorState.customBonusHit=+this.value||0" /></div>
+        <div class="field"><label>+ Dano Fixo Extra (Manual)</label><input type="number" value="${es.customBonusDmg || 0}" oninput="editorState.customBonusDmg=+this.value||0" /></div>
+      </div>
+    `;
+  } else if (es.kind === 'aptitude') {
+    specificFields = `<div class="field" style="margin-bottom:10px; max-width:280px;"><label>Categoria</label><select onchange="editorState.category=this.value">${['Aura', 'Controle e Leitura', 'Domínio', 'Barreira', 'Energia Reversa', 'Adicional', 'Especial', 'Personalizada'].map(ct => `<option ${es.category === ct ? 'selected' : ''}>${ct}</option>`).join('')}</select></div>`;
+  } else if (es.kind === 'specAbility') {
+    specificFields = `
+      <div class="grid-3" style="margin-bottom:10px;">
+        <div class="field"><label>Custo (ex: 2 PE, -)</label><input type="text" value="${esc(es.cost)}" oninput="editorState.cost=this.value" /></div>
+        <div class="field"><label>Usos Atuais</label><input type="number" value="${es.curUses}" oninput="editorState.curUses=+this.value||0" /></div>
+        <div class="field"><label>Usos Máximos</label><input type="number" value="${es.maxUses}" oninput="editorState.maxUses=+this.value||0" /></div>
+      </div>
+    `;
+  } else if (es.kind === 'item') {
+    specificFields = `
+      <div class="grid-3" style="margin-bottom:10px;">
+        <div class="field"><label>Categoria</label><select onchange="editorState.category=this.value">${['Acessório', 'Espiritual', 'Medicina', 'Mistura', 'Talismã', 'Escudo (Grau Especial)', 'Uniforme (Grau Especial)', 'Geral'].map(ct => `<option ${es.category === ct ? 'selected' : ''}>${ct}</option>`).join('')}</select></div>
+        <div class="field"><label>Quantidade</label><input type="number" min="1" value="${es.qty}" oninput="editorState.qty=Math.max(1,+this.value||1)" /></div>
+        <div class="field"><label>Espaços</label><input type="number" min="0" step="0.5" value="${es.spaces}" oninput="editorState.spaces=Math.max(0,+this.value||0)" /></div>
+      </div>
+      <label style="display:inline-flex; gap:6px; align-items:center; font-size:0.84rem; margin-bottom:10px;"><input type="checkbox" ${es.equipped ? 'checked' : ''} onchange="editorState.equipped=this.checked" /> Item Equipado (aplica aprimoramentos)</label>
+    `;
+  } else if (es.kind === 'kit') {
+    specificFields = `
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="field"><label>Ofício Vinculado (concede Maestria automática)</label><input type="text" value="${esc(es.kitSkill || '')}" oninput="editorState.kitSkill=this.value" placeholder="Ex: Ofício (Ferreiro)" /></div>
+        <div class="field"><label>Tipo de Criação (opcional)</label><input type="text" value="${esc(es.craftType || '')}" oninput="editorState.craftType=this.value" placeholder="Ex: Arma, Acessório, Poção" /></div>
+      </div>
+    `;
+  } else if (es.kind === 'domainEffects') {
+    specificFields = `<div class="item-box" style="margin-bottom:10px; border-color:rgba(225,29,72,0.45);"><div class="small-text">Estes aprimoramentos aplicam automaticamente enquanto a <b>Expansão de Domínio</b> estiver ATIVA.</div></div>`;
+  }
+
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>${esc(getEditorTitle())}</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        ${es.kind !== 'domainEffects' ? `
+        <div class="field" style="margin-bottom:10px;">
+          <label>Nome</label>
+          <input type="text" id="edName" value="${esc(es.name)}" oninput="editorState.name=this.value" placeholder="Ex: Aura Simar, Manto de Relâmpago, Mordida..." />
+        </div>
+        ` : ''}
+        ${specificFields}
+        <div class="field">
+          <label>Descrição / Efeito (ex.: "+5 em força e +2 dados de dano", "+1d6 de dano adicional", "+3 no dano", "+2 no acerto", "+4 de RD", "+2 na CA")</label>
+          <textarea id="edDesc" style="min-height:110px;" oninput="onEditorDescInput(this.value)" placeholder="Ex.: Exala uma aura absurda, recebendo +5 em força e +2 dados de dano.">${esc(es.desc)}</textarea>
+        </div>
+
+        <div class="detected-strip" id="detectedStrip">
+          ${buildDetectedStripHtml(detected)}
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <label style="display:inline-flex; gap:7px; align-items:center; font-size:0.86rem; font-weight:700;">
+            <input type="checkbox" ${es.active ? 'checked' : ''} onchange="editorState.active=this.checked" />
+            Aprimoramentos Ativos
+          </label>
+          <button class="small cyan" onclick="editorAddEffect()">+ Adicionar Aprimoramento Manual</button>
+        </div>
+
+        <div id="editorEffectsBox">${buildEditorEffectsHtml()}</div>
+
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="primary" onclick="saveUniversalEditor()">Salvar &amp; Aplicar ✓</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function editorSuggestTech() {
+  const es = editorState;
+  es.costOverride = TECH_COST_BY_LV[es.level];
+  if (es.type === 'Dano') { es.dmg = TECH_DMG_TR[es.level]; es.range = TECH_RANGE_BY_LV[es.level]; es.area = '-'; }
+  else if (es.type === 'Dano (Ataque)') { es.dmg = TECH_DMG_ATK[es.level]; es.range = TECH_RANGE_BY_LV[es.level]; es.area = '-'; }
+  else if (es.type === 'Dano (Área)') { es.dmg = TECH_DMG_AREA[es.level]; es.range = TECH_RANGE_BY_LV[es.level]; es.area = TECH_AREA_BY_LV[es.level]; }
+  else if (es.type === 'Curativa') { es.dmg = TECH_DMG_AREA[es.level]; es.range = 'Toque'; es.area = '-'; }
+  else { es.dmg = ''; es.range = 'Pessoal'; es.area = '-'; }
+}
+
+function buildDetectedStripHtml(detected) {
+  if (!detected.length) {
+    return `<div class="detected-title">Detecção Automática</div><div class="small-text">Nenhum bônus numérico reconhecido ainda. Experimente escrever <b>"+5 em força e +2 dados de dano"</b>, <b>"+1d6 de dano adicional"</b>, <b>"+4 de RD"</b> ou use o botão manual abaixo.</div>`;
+  }
+  return `<div class="detected-title">Aprimoramentos Reconhecidos Automaticamente</div><div class="effect-badges">${detected.map(d => `<span class="pill cyan">${esc(formatEffectBadge(d))}</span>`).join('')}</div>`;
+}
+
+function onEditorDescInput(val) {
+  editorState.desc = val;
+  const detected = parsePortugueseModifiers(val);
+  const manual = (editorState.effects || []).filter(ef => !ef.autoDetected);
+  const keyOf = ef => ef.type === 'extraDmgDice' ? `extraDmgDice:${ef.value}` : `${ef.type}:${ef.target || ''}`;
+  const manualKeys = new Set(manual.map(keyOf));
+  const mergedAuto = detected.filter(d => !manualKeys.has(keyOf(d)));
+  editorState.effects = [...manual, ...mergedAuto];
+
+  const strip = document.getElementById('detectedStrip');
+  if (strip) strip.innerHTML = buildDetectedStripHtml(detected);
+  const effBox = document.getElementById('editorEffectsBox');
+  if (effBox) effBox.innerHTML = buildEditorEffectsHtml();
+}
+
+function buildEditorEffectsHtml() {
+  const effs = editorState.effects || [];
+  if (!effs.length) return '<div class="small-text">Nenhum aprimoramento configurado.</div>';
+  return effs.map((ef, i) => `
+    <div class="effect-builder-row">
+      ${ef.autoDetected ? '<span class="pill cyan" title="Reconhecido automaticamente da descrição">Auto</span>' : '<span class="pill">Manual</span>'}
+      <select onchange="editorSetEff(${i}, 'type', this.value)">
+        <option value="attr" ${ef.type === 'attr' ? 'selected' : ''}>+ Atributo</option>
+        <option value="dmgDice" ${ef.type === 'dmgDice' ? 'selected' : ''}>+ Dados de Dano (Todos)</option>
+        <option value="weaponDice" ${ef.type === 'weaponDice' ? 'selected' : ''}>+ Dados de Dano (Armas/Punhos)</option>
+        <option value="techDmgDice" ${ef.type === 'techDmgDice' ? 'selected' : ''}>+ Dados de Dano (Técnicas)</option>
+        <option value="techDmgFlat" ${ef.type === 'techDmgFlat' ? 'selected' : ''}>+ Bônus Dano Fixo (Técnicas)</option>
+        <option value="unarmedDice" ${ef.type === 'unarmedDice' ? 'selected' : ''}>+ Dados de Dano (Desarmado)</option>
+        <option value="dmgDieStep" ${ef.type === 'dmgDieStep' ? 'selected' : ''}>+ Passo de Dado de Dano</option>
+        <option value="extraDmgDice" ${ef.type === 'extraDmgDice' ? 'selected' : ''}>+ Dano Extra (ex: 1d6)</option>
+        <option value="allDmgBonus" ${ef.type === 'allDmgBonus' ? 'selected' : ''}>+ Bônus de Dano Fixo</option>
+        <option value="allHitBonus" ${ef.type === 'allHitBonus' ? 'selected' : ''}>+ Bônus de Acerto (Ataques)</option>
+        <option value="critBonus" ${ef.type === 'critBonus' ? 'selected' : ''}>+ Margem de Crítico</option>
+        <option value="rd" ${ef.type === 'derived' && ef.target === 'rd' ? 'selected' : ''}>+ Redução de Dano (RD)</option>
+        <option value="skillBonus" ${ef.type === 'skillBonus' ? 'selected' : ''}>+ Perícia</option>
+        <option value="skillBonusScale4" ${ef.type === 'skillBonusScale4' ? 'selected' : ''}>+ Perícia (Escala Nív. Pers./4)</option>
+        <option value="ca" ${ef.type === 'derived' && ef.target === 'ca' ? 'selected' : ''}>+ Defesa (CA)</option>
+        <option value="pvMax" ${ef.type === 'derived' && ef.target === 'pvMax' ? 'selected' : ''}>+ PV Máximo</option>
+        <option value="pvPerLevel" ${ef.type === 'pvPerLevel' ? 'selected' : ''}>+ PV por Nível</option>
+        <option value="peMax" ${ef.type === 'derived' && ef.target === 'peMax' ? 'selected' : ''}>+ PE Máximo</option>
+        <option value="peMultiplier" ${ef.type === 'peMultiplier' ? 'selected' : ''}>× Multiplicador PE</option>
+        <option value="vigorBonus" ${ef.type === 'derived' && ef.target === 'vigorBonus' ? 'selected' : ''}>+ Vigor</option>
+        <option value="movimento" ${ef.type === 'derived' && ef.target === 'movimento' ? 'selected' : ''}>+ Movimento (m)</option>
+        <option value="iniciativa" ${ef.type === 'derived' && ef.target === 'iniciativa' ? 'selected' : ''}>+ Iniciativa</option>
+        <option value="atencao" ${ef.type === 'derived' && ef.target === 'atencao' ? 'selected' : ''}>+ Atenção</option>
+        <option value="cdBonus" ${ef.type === 'derived' && ef.target === 'cdBonus' ? 'selected' : ''}>+ CD Técnica/Espec.</option>
+        <option value="techHitBonus" ${ef.type === 'derived' && ef.target === 'techHitBonus' ? 'selected' : ''}>+ Acerto Técnica</option>
+        <option value="espacosMax" ${ef.type === 'derived' && ef.target === 'espacosMax' ? 'selected' : ''}>+ Espaços Inv.</option>
+        <option value="integridadeMax" ${ef.type === 'derived' && ef.target === 'integridadeMax' ? 'selected' : ''}>+ Integridade</option>
+        <option value="addLevelDerived" ${ef.type === 'addLevelDerived' ? 'selected' : ''}>+ Nível de Personagem (Derivado)</option>
+        <option value="addHalfLevelDerived" ${ef.type === 'addHalfLevelDerived' ? 'selected' : ''}>+ ½ Nível de Personagem (Derivado)</option>
+        <option value="addSpecLevelDerived" ${ef.type === 'addSpecLevelDerived' ? 'selected' : ''}>+ Nível de Especialização (Derivado)</option>
+        <option value="addHalfSpecLevelDerived" ${ef.type === 'addHalfSpecLevelDerived' ? 'selected' : ''}>+ ½ Nível de Especialização (Derivado)</option>
+        <option value="aptitudeLevel" ${ef.type === 'aptitudeLevel' ? 'selected' : ''}>+ Nível de Aptidão</option>
+        <option value="skillGrantMaestria" ${ef.type === 'skillGrantMaestria' ? 'selected' : ''}>Maestria em Perícia</option>
+        <option value="skillGrantEspecialista" ${ef.type === 'skillGrantEspecialista' ? 'selected' : ''}>Especialista em Perícia</option>
+      </select>
+      ${ef.type === 'attr' ? `<select onchange="editorSetEff(${i}, 'target', this.value)">${ATTRS.map(a => `<option value="${a.key}" ${ef.target === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select>` : ''}
+      ${['skillBonus', 'skillBonusScale4', 'skillGrantMaestria', 'skillGrantEspecialista'].includes(ef.type) ? `<select onchange="editorSetEff(${i}, 'target', this.value)">${SKILLS_DEF.map(s => `<option value="${s.name}" ${ef.target === s.name ? 'selected' : ''}>${s.name}</option>`).join('')}</select>` : ''}
+      ${['addLevelDerived', 'addHalfLevelDerived', 'addSpecLevelDerived', 'addHalfSpecLevelDerived'].includes(ef.type) ? `<select onchange="editorSetEff(${i}, 'target', this.value)">${[['ca', 'CA'], ['rd', 'RD'], ['pvMax', 'PV Máx'], ['peMax', 'PE Máx'], ['vigorBonus', 'Vigor'], ['movimento', 'Movimento'], ['iniciativa', 'Iniciativa'], ['atencao', 'Atenção'], ['cdBonus', 'CD Técnica/Espec.'], ['techHitBonus', 'Acerto Técnica']].map(([k, l]) => `<option value="${k}" ${ef.target === k ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+      ${['addSpecLevelDerived', 'addHalfSpecLevelDerived'].includes(ef.type) ? `<select onchange="editorSetEff(${i}, 'spec', this.value)">${Object.keys(SPECS).map(sp => `<option value="${esc(sp)}" ${ef.spec === sp ? 'selected' : ''}>${esc(sp)}</option>`).join('')}</select>` : ''}
+      ${ef.type === 'aptitudeLevel' ? `<select onchange="editorSetEff(${i}, 'target', this.value)">${[['energia', 'Energia'], ['controle', 'Controle e Leitura'], ['barreira', 'Barreira'], ['dominio', 'Domínio'], ['reversa', 'Energia Reversa']].map(([k, l]) => `<option value="${k}" ${ef.target === k ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+      ${ef.type === 'extraDmgDice' ? `<input type="text" placeholder="Ex: 1d6" value="${esc(ef.value || '1d6')}" onchange="editorSetEff(${i}, 'value', this.value.trim())" />` : (ef.type === 'skillBonusScale4' ? `<input type="number" step="1" title="Bônus base (+ Nív. Pers. / 4)" value="${ef.base ?? 2}" onchange="editorSetEff(${i}, 'base', +this.value||0)" />` : (!['skillGrantMaestria', 'skillGrantEspecialista', 'addLevelDerived', 'addHalfLevelDerived', 'addSpecLevelDerived', 'addHalfSpecLevelDerived'].includes(ef.type) ? `<input type="number" step="0.5" value="${ef.value ?? 1}" onchange="editorSetEff(${i}, 'value', +this.value||0)" />` : ''))}
+      <button class="small danger" style="flex:0 0 auto;" onclick="editorRemoveEff(${i})">✕</button>
+    </div>
+  `).join('');
+}
+
+function editorAddEffect() {
+  editorState.effects.push({ type: 'dmgDice', value: 1, autoDetected: false });
+  document.getElementById('editorEffectsBox').innerHTML = buildEditorEffectsHtml();
+}
+
+function editorSetEff(i, k, v) {
+  const ef = editorState.effects[i];
+  if (k === 'type') {
+    const derivedKeys = ['ca', 'pvMax', 'peMax', 'vigorBonus', 'movimento', 'iniciativa', 'atencao', 'cdBonus', 'techHitBonus', 'espacosMax', 'integridadeMax', 'rd'];
+    if (derivedKeys.includes(v)) {
+      editorState.effects[i] = { type: 'derived', target: v, value: (typeof ef.value === 'number' ? ef.value : 1), autoDetected: false };
+    } else if (v === 'attr') {
+      editorState.effects[i] = { type: 'attr', target: 'for', value: (typeof ef.value === 'number' ? ef.value : 1), raiseCap: true, autoDetected: false };
+    } else if (v === 'extraDmgDice') {
+      editorState.effects[i] = { type: 'extraDmgDice', value: '1d6', autoDetected: false };
+    } else if (['skillBonus', 'skillGrantMaestria', 'skillGrantEspecialista'].includes(v)) {
+      editorState.effects[i] = { type: v, target: 'Percepção', value: (typeof ef.value === 'number' ? ef.value : 2), autoDetected: false };
+    } else if (v === 'skillBonusScale4') {
+      editorState.effects[i] = { type: 'skillBonusScale4', target: 'Percepção', base: 2, autoDetected: false };
+    } else if (['addLevelDerived', 'addHalfLevelDerived'].includes(v)) {
+      editorState.effects[i] = { type: v, target: 'rd', autoDetected: false };
+    } else if (['addSpecLevelDerived', 'addHalfSpecLevelDerived'].includes(v)) {
+      editorState.effects[i] = { type: v, target: 'rd', spec: currentChar().spec, autoDetected: false };
+    } else if (v === 'aptitudeLevel') {
+      editorState.effects[i] = { type: 'aptitudeLevel', target: 'energia', value: (typeof ef.value === 'number' ? ef.value : 1), autoDetected: false };
+    } else {
+      editorState.effects[i] = { type: v, value: v === 'peMultiplier' ? 1.2 : (typeof ef.value === 'number' ? ef.value : 1), autoDetected: false };
+    }
+  } else {
+    ef[k] = v;
+    ef.autoDetected = false;
+  }
+  document.getElementById('editorEffectsBox').innerHTML = buildEditorEffectsHtml();
+}
+
+function editorRemoveEff(i) {
+  editorState.effects.splice(i, 1);
+  document.getElementById('editorEffectsBox').innerHTML = buildEditorEffectsHtml();
+}
+
+function saveUniversalEditor() {
+  const es = editorState;
+  const name = es.kind === 'domainEffects' ? 'Efeitos Extras do Domínio' : (es.name || '').trim();
+  if (es.kind !== 'domainEffects' && !name) {
+    showNoticeToast('Campo obrigatório', 'Informe um nome antes de salvar.', 'error');
+    return;
+  }
+  const c = currentChar();
+  const cleanEffs = (es.effects || []).map(ef => {
+    const copy = { ...ef };
+    if (copy.type === 'attr') copy.raiseCap = true;
+    return copy;
+  });
+
+  if (es.kind === 'techSkill') {
+    const obj = {
+      id: es.isNew ? 'ts_' + Date.now() : (c.technique.skills[es.editIndex].id || 'ts_' + Date.now()),
+      name, level: es.level, type: es.type, action: es.action,
+      costOverride: es.costOverride !== '' && es.costOverride !== null ? parseInt(es.costOverride, 10) : null,
+      dmg: es.dmg.trim(), manualDmgOverride: (es.manualDmgOverride || '').trim(),
+      range: es.range.trim(), area: es.area.trim(),
+      isMarca: es.isMarca, isFocada: es.isFocada, isVariation: es.isVariation,
+      desc: es.desc.trim(),
+      effects: cleanEffs,
+      customEffectsOverride: true,
+      active: es.active,
+      isCustom: es.isNew ? true : !!c.technique.skills[es.editIndex].isCustom
+    };
+    if (es.isNew) c.technique.skills.push(obj);
+    else c.technique.skills[es.editIndex] = obj;
+  } else if (es.kind === 'talent') {
+    const obj = {
+      name, desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true,
+      active: es.active, isCustom: es.isNew ? true : !!c.talents[es.editIndex].isCustom
+    };
+    if (es.isNew) c.talents.push(obj);
+    else c.talents[es.editIndex] = { ...c.talents[es.editIndex], ...obj };
+  } else if (es.kind === 'specAbility') {
+    const obj = {
+      name, desc: es.desc.trim(), cost: es.cost, curUses: es.curUses, maxUses: es.maxUses,
+      effects: cleanEffs, customEffectsOverride: true, active: es.active,
+      isCustom: es.isNew ? true : !!c.specAbilities[es.editIndex].isCustom
+    };
+    if (es.isNew) c.specAbilities.push(obj);
+    else c.specAbilities[es.editIndex] = { ...c.specAbilities[es.editIndex], ...obj };
+  } else if (es.kind === 'aptitude') {
+    const obj = {
+      name, category: es.category || 'Personalizada', desc: es.desc.trim(),
+      effects: cleanEffs, customEffectsOverride: true, active: es.active,
+      isCustom: es.isNew ? true : !!c.aptitudes[es.editIndex].isCustom
+    };
+    if (es.isNew) c.aptitudes.push(obj);
+    else c.aptitudes[es.editIndex] = { ...c.aptitudes[es.editIndex], ...obj };
+  } else if (es.kind === 'item') {
+    const obj = {
+      id: es.isNew ? 'i_' + Date.now() : (c.inventory[es.editIndex].id || 'i_' + Date.now()),
+      name, cat: es.category || 'Geral', qty: es.qty, spaces: es.spaces, cost: es.itemCost || 1,
+      equipped: es.equipped, desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true, active: es.active
+    };
+    if (es.isNew) c.inventory.push(obj);
+    else c.inventory[es.editIndex] = { ...c.inventory[es.editIndex], ...obj };
+  } else if (es.kind === 'anatomy') {
+    const obj = { name, desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true, active: es.active };
+    if (es.isNew) c.originChoices.anatomies.push(obj);
+    else c.originChoices.anatomies[es.editIndex] = { ...c.originChoices.anatomies[es.editIndex], ...obj };
+  } else if (es.kind === 'dadiva') {
+    const obj = { name, desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true, active: es.active };
+    if (es.isNew) c.originChoices.dadivas.push(obj);
+    else c.originChoices.dadivas[es.editIndex] = { ...c.originChoices.dadivas[es.editIndex], ...obj };
+  } else if (es.kind === 'kit') {
+    c.kits = Array.isArray(c.kits) ? c.kits : [];
+    const prev = !es.isNew && typeof c.kits[es.editIndex] === 'object' ? c.kits[es.editIndex] : {};
+    const obj = {
+      ...prev,
+      name,
+      skill: (es.kitSkill || 'Ofício').trim(),
+      craftType: (es.craftType || '').trim(),
+      desc: es.desc.trim(),
+      effects: cleanEffs,
+      customEffectsOverride: true,
+      active: es.active,
+      isCustom: es.isNew ? true : !!prev.isCustom
+    };
+    if (es.isNew) c.kits.push(obj);
+    else c.kits[es.editIndex] = obj;
+  } else if (es.kind === 'domainEffects') {
+    c.technique.domainEffects = cleanEffs;
+    c.technique.domainExtraDesc = es.desc.trim();
+  } else if (es.kind === 'shikiAction') {
+    const sh = c.shikigamis[es.shikiIdx];
+    sh.actionsList = Array.isArray(sh.actionsList) ? sh.actionsList : [];
+    const obj = {
+      name, actionType: es.actionType || 'Complexa', range: es.range.trim(),
+      dmg: es.dmg.trim(), manualDmgOverride: (es.manualDmgOverride || '').trim(),
+      dmgType: es.dmgType.trim() || 'Impacto', attr: es.attr || 'for', skill: es.skill || '',
+      crit: parseInt(es.crit || 20, 10),
+      customBonusHit: parseInt(es.customBonusHit || 0, 10),
+      customBonusDmg: parseInt(es.customBonusDmg || 0, 10),
+      customBonusDice: parseInt(es.customBonusDice || 0, 10),
+      desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true,
+      active: es.active, isCustom: es.isNew ? true : !!sh.actionsList[es.editIndex]?.isCustom
+    };
+    if (es.isNew) sh.actionsList.push(obj);
+    else sh.actionsList[es.editIndex] = obj;
+  } else if (es.kind === 'shikiFeature') {
+    const sh = c.shikigamis[es.shikiIdx];
+    sh.featuresList = Array.isArray(sh.featuresList) ? sh.featuresList : [];
+    const obj = {
+      name, desc: es.desc.trim(), effects: cleanEffs, customEffectsOverride: true,
+      active: es.active, isCustom: es.isNew ? true : !!sh.featuresList[es.editIndex]?.isCustom
+    };
+    if (es.isNew) sh.featuresList.push(obj);
+    else sh.featuresList[es.editIndex] = obj;
+  }
+
+  closeOverlay();
+  showNoticeToast('Salvo com sucesso!', `${name} aplicado.`, 'success');
+}
+
+function toggleItemActive(kind, idx) {
+  const c = currentChar();
+  let target = null;
+  if (kind === 'techSkill') target = c.technique.skills[idx];
+  else if (kind === 'talent') target = c.talents[idx];
+  else if (kind === 'specAbility') target = c.specAbilities[idx];
+  else if (kind === 'aptitude') target = c.aptitudes[idx];
+  else if (kind === 'item') target = c.inventory[idx];
+  else if (kind === 'anatomy') target = c.originChoices.anatomies[idx];
+  else if (kind === 'dadiva') target = c.originChoices.dadivas[idx];
+  else if (kind === 'kit') {
+    if (typeof c.kits?.[idx] === 'string') c.kits[idx] = { name: c.kits[idx], active: true };
+    target = c.kits?.[idx];
+  }
+  if (!target) return;
+  target.active = target.active === false ? true : false;
+  renderApp();
+}
+
+// ---------------- WEAPON EDITOR & PROPS (IN-FLOW) ----------------
+function openWeaponEditor(idx) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const isNew = idx === null;
+  const w = isNew
+    ? { name: '', cat: 'Marcial', group: 'Espada', dmg: '1d8', crit: 19, type: 'Cortante', attr: 'for', skill: 'Luta', props: '-', spaces: 1, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '', equipped: true }
+    : c.weapons[idx];
+  const autoRef = isNew ? w.dmg : computeWeaponRoll({ ...w, manualDmgOverride: '' }, c, calc).autoDmgFormula;
+  openOverlay(`
+    <div class="overlay-view" style="max-width:780px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>${isNew ? 'Criar Arma / Ataque Personalizado' : `Editar Arma / Ataque: ${esc(w.name)}`}</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="field"><label>Nome</label><input type="text" id="cwName" value="${esc(w.name)}" /></div>
+          <div class="field"><label>Categoria</label><select id="cwCat">${['Simples', 'Marcial', 'Grau Especial', 'Simples (Distância)', 'Marcial (Distância)', 'Simples (Arremesso)', 'Marcial (Arremesso)'].map(ct => `<option ${w.cat === ct ? 'selected' : ''}>${ct}</option>`).join('')}</select></div>
+          <div class="field"><label>Dano Base (ex: 1d8, 1d8/1d10, Desarmado)</label><input type="text" id="cwDmg" value="${esc(w.dmg)}" /></div>
+          <div class="field"><label>Crítico Base</label><input type="number" id="cwCrit" value="${w.crit || 20}" /></div>
+          <div class="field"><label>Tipo de Dano</label><input type="text" id="cwType" value="${esc(w.type || 'Cortante')}" /></div>
+          <div class="field"><label>Grupo</label><input type="text" id="cwGroup" value="${esc(w.group || '-')}" /></div>
+          <div class="field"><label>Atributo de Ataque/Dano</label><select id="cwAttr">${ATTRS.map(a => `<option value="${a.key}" ${w.attr === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
+          <div class="field"><label>Perícia</label><select id="cwSkill"><option ${w.skill === 'Luta' ? 'selected' : ''}>Luta</option><option ${w.skill === 'Pontaria' ? 'selected' : ''}>Pontaria</option><option ${w.skill === 'Feitiçaria' ? 'selected' : ''}>Feitiçaria</option></select></div>
+          <div class="field"><label>Bônus Acerto Extra (Manual)</label><input type="number" id="cwHit" value="${w.customBonusHit || 0}" /></div>
+          <div class="field"><label>Bônus Dano Fixo Extra (Manual)</label><input type="number" id="cwDmgBonus" value="${w.customBonusDmg || 0}" /></div>
+          <div class="field"><label>+ Dados de Dano Extras (Manual)</label><input type="number" id="cwDice" value="${w.customBonusDice || 0}" /></div>
+          <div class="field"><label>Propriedades (Texto, ex: A|F|L|M)</label><input type="text" id="cwProps" value="${esc(w.props || '-')}" /></div>
+        </div>
+        <div class="item-box" style="margin-bottom:0; border-color:rgba(245,158,11,0.45);">
+          <div class="field">
+            <label style="color:#fcd34d;">Substituir Fórmula de Dano Manualmente (Override — opcional)</label>
+            <input type="text" id="cwManualDmg" value="${esc(w.manualDmgOverride || '')}" placeholder="Ex.: 6d10+12 (deixe vazio para usar o cálculo automático)" />
+          </div>
+          <div class="small-text" style="margin-top:6px;">Cálculo automático atual (com atributos, propriedades, talentos e habilidades): <b>${esc(autoRef || '-')}</b></div>
+        </div>
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="primary" onclick="saveWeaponEditor(${isNew ? 'null' : idx})">Salvar Arma ✓</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveWeaponEditor(idx) {
+  const name = (document.getElementById('cwName')?.value || '').trim();
+  if (!name) { showNoticeToast('Campo obrigatório', 'Informe o nome da arma.', 'error'); return; }
+  const cat = document.getElementById('cwCat')?.value || 'Marcial';
+  const prev = idx !== null ? currentChar().weapons[idx] : {};
+  const obj = {
+    ...prev,
+    id: prev.id || 'w_' + Date.now(),
+    name, cat,
+    group: (document.getElementById('cwGroup')?.value || '-').trim(),
+    dmg: (document.getElementById('cwDmg')?.value || '1d6').trim(),
+    crit: parseInt(document.getElementById('cwCrit')?.value || '20', 10),
+    type: (document.getElementById('cwType')?.value || 'Cortante').trim(),
+    props: (document.getElementById('cwProps')?.value || '-').trim(),
+    attr: document.getElementById('cwAttr')?.value || 'for',
+    skill: document.getElementById('cwSkill')?.value || 'Luta',
+    ranged: cat.includes('Distância') || cat.includes('Arremesso'),
+    customBonusHit: parseInt(document.getElementById('cwHit')?.value || '0', 10),
+    customBonusDmg: parseInt(document.getElementById('cwDmgBonus')?.value || '0', 10),
+    customBonusDice: parseInt(document.getElementById('cwDice')?.value || '0', 10),
+    manualDmgOverride: (document.getElementById('cwManualDmg')?.value || '').trim(),
+    hasMaestria: prev.hasMaestria !== false,
+    cursedProps: prev.cursedProps || [],
+    equipped: prev.equipped !== undefined ? prev.equipped : true,
+    spaces: prev.spaces ?? 1
+  };
+  if (idx === null) currentChar().weapons.push(obj);
+  else currentChar().weapons[idx] = obj;
+  closeOverlay();
+  showNoticeToast('Arma salva!', `${name} atualizada na aba de Combate.`, 'success');
+}
+
+function openWeaponPropsScreen(idx) {
+  const w = currentChar().weapons[idx];
+  const cur = w.cursedProps || [];
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>Propriedades Amaldiçoadas: ${esc(w.name)}</h2>
+        <button class="small primary" onclick="closeOverlay()">Concluir ✓</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">Marque as propriedades desejadas — acerto, dados de dano (Potente/Amplificadora), crítico (Certeira), CD, Iniciativa e perícias atualizam na hora.</p>
+        <div class="grid-2">
+          ${WEAPON_PROPS.map((p, pi) => `
+            <label class="step-row ${cur.includes(p.name) ? 'checked' : ''}" style="margin:0;">
+              <input type="checkbox" ${cur.includes(p.name) ? 'checked' : ''} onchange="toggleWeaponPropIdx(${idx}, ${pi})" />
+              <div><div style="font-size:0.8rem; font-weight:700;">${esc(p.name)}</div><div class="small-text">${esc(p.desc)}</div></div>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function toggleWeaponPropIdx(wIdx, pIdx) {
+  const w = currentChar().weapons[wIdx];
+  const pName = WEAPON_PROPS[pIdx].name;
+  w.cursedProps = w.cursedProps || [];
+  const i = w.cursedProps.indexOf(pName);
+  if (i >= 0) w.cursedProps.splice(i, 1); else w.cursedProps.push(pName);
+  saveCharacters();
+  openWeaponPropsScreen(wIdx);
+}
+
+function openShikigamiScreen(idx = null) {
+  const isNew = idx === null;
+  const sh = isNew
+    ? { name: 'Nova Invocação', kind: 'Invocação', grade: '4º Grau', intermediary: 'Talismã', caAttr: 'des', movAttr: 'des', pvBonus: 0, caBonus: 0, movBonus: 0, rdBonus: 0, extraCost: 0, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0 }
+    : currentChar().shikigamis[idx];
+  const curKind = sh.kind || 'Invocação';
+  openOverlay(`
+    <div class="overlay-view" style="max-width:740px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>${isNew ? 'Criar Invocação' : `Editar Invocação: ${esc(sh.name)}`}</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="field"><label>Nome</label><input type="text" id="shName" value="${esc(sh.name || '')}" /></div>
+          <div class="field"><label>Tipo</label><select id="shKind">${['Invocação', 'Shikigami', 'Corpo Amaldiçoado', 'Maldição'].map(tp => `<option ${curKind === tp ? 'selected' : ''}>${tp}</option>`).join('')}</select></div>
+          <div class="field"><label>Grau</label><select id="shGrade">${Object.entries(SHIKI_GRADES).map(([g, d]) => `<option value="${g}" ${sh.grade === g ? 'selected' : ''}>${g} (Ref. ${d.pts} pts • Base ${d.cost} PE)</option>`).join('')}</select></div>
+          <div class="field"><label>Intermediário (ex: Talismã, Sombras)</label><input type="text" id="shInter" value="${esc(sh.intermediary || '')}" placeholder="Ex: Talismã, Sombras, Próprio corpo" /></div>
+          <div class="field"><label>Atributo para CA (ex: Defesa Alternativa)</label><select id="shCaAttr">${ATTRS.map(a => `<option value="${a.key}" ${(sh.caAttr || 'des') === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
+          <div class="field"><label>Atributo para Movimento</label><select id="shMovAttr">${ATTRS.map(a => `<option value="${a.key}" ${(sh.movAttr || 'des') === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
+          <div class="field"><label>Bônus PV Extra</label><input type="number" id="shPvB" value="${sh.pvBonus || 0}" /></div>
+          <div class="field"><label>Bônus CA Extra</label><input type="number" id="shCaB" value="${sh.caBonus || 0}" /></div>
+          <div class="field"><label>Bônus Movimento Extra (m)</label><input type="number" step="0.5" id="shMovB" value="${sh.movBonus || 0}" /></div>
+          <div class="field"><label>Bônus RD Extra</label><input type="number" id="shRdB" value="${sh.rdBonus || 0}" /></div>
+          <div class="field"><label>Custo PE Extra (Manual)</label><input type="number" id="shCostB" value="${sh.extraCost || 0}" /></div>
+          <div class="field"><label>Bônus Acerto Global (Manual)</label><input type="number" id="shHitB" value="${sh.customBonusHit || 0}" /></div>
+          <div class="field"><label>Bônus Dano Fixo Global (Manual)</label><input type="number" id="shDmgB" value="${sh.customBonusDmg || 0}" /></div>
+          <div class="field"><label>+ Dados de Dano Global (Manual)</label><input type="number" id="shDiceB" value="${sh.customBonusDice || 0}" /></div>
+        </div>
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="primary" onclick="saveShikigamiScreen(${isNew ? 'null' : idx})">${isNew ? 'Criar Invocação ✓' : 'Salvar Alterações ✓'}</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveShikigamiScreen(idx) {
+  const c = currentChar();
+  const isNew = idx === null;
+  const prev = isNew ? { attrs: { for: 10, des: 12, con: 10, int: 6, sab: 10, car: 6 }, pvCur: null, skills: ['Luta', 'Fortitude'], actionsList: [], featuresList: [], actions: '' } : c.shikigamis[idx];
+  const obj = {
+    ...prev,
+    name: (document.getElementById('shName')?.value || '').trim() || 'Invocação',
+    kind: document.getElementById('shKind')?.value || 'Invocação',
+    grade: document.getElementById('shGrade')?.value || '4º Grau',
+    intermediary: (document.getElementById('shInter')?.value || '').trim(),
+    caAttr: document.getElementById('shCaAttr')?.value || 'des',
+    movAttr: document.getElementById('shMovAttr')?.value || 'des',
+    pvBonus: parseInt(document.getElementById('shPvB')?.value || '0', 10),
+    caBonus: parseInt(document.getElementById('shCaB')?.value || '0', 10),
+    movBonus: parseFloat(document.getElementById('shMovB')?.value || '0'),
+    rdBonus: parseInt(document.getElementById('shRdB')?.value || '0', 10),
+    extraCost: parseInt(document.getElementById('shCostB')?.value || '0', 10),
+    customBonusHit: parseInt(document.getElementById('shHitB')?.value || '0', 10),
+    customBonusDmg: parseInt(document.getElementById('shDmgB')?.value || '0', 10),
+    customBonusDice: parseInt(document.getElementById('shDiceB')?.value || '0', 10),
+  };
+  if (isNew) c.shikigamis.push(obj);
+  else c.shikigamis[idx] = obj;
+  closeOverlay();
+}
+
+// ---------------- SHARE / IMPORT / EXPORT (FULL-SIZE IN-FLOW) ----------------
+function openImportOnlyScreen() {
+  openOverlay(`
+    <div class="overlay-view" style="max-width:680px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>Importar Ficha — Feiticeiros &amp; Maldições</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="item-box">
+          <strong>Importar Arquivo JSON</strong>
+          <p class="small-text">Selecione um arquivo <code>.fem.json</code> ou backup exportado deste site.</p>
+          <button class="primary" onclick="document.getElementById('importFile').click()">Escolher Arquivo .json</button>
+        </div>
+        <div class="item-box" style="margin:0;">
+          <strong>Importar por Código Colado</strong>
+          <textarea id="shareCodeIn" style="font-size:0.75rem; min-height:95px; margin:8px 0;" placeholder="Cole aqui o código ou JSON da ficha compartilhada..."></textarea>
+          <button class="success" onclick="importFromCode()">Importar Código</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function openShareModal() {
+  const c = currentChar();
+  if (!c) { openImportOnlyScreen(); return; }
+  const payload = JSON.stringify({ system: 'Feiticeiros & Maldições v2.0', exportedAt: new Date().toISOString(), character: c });
+  const b64 = btoa(unescape(encodeURIComponent(payload)));
+
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>Compartilhar / Importar / Exportar Fichas</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="item-box" style="margin:0;">
+            <strong>Exportar Arquivo JSON</strong>
+            <p class="small-text">Baixe para enviar no Discord ou WhatsApp.</p>
+            <div class="btn-pair">
+              <button class="cyan small" onclick="exportSingleJSON()">Baixar "${esc(c.name)}"</button>
+              <button class="small" onclick="exportAllJSON()">Backup de Todas (${characters.length})</button>
+            </div>
+          </div>
+          <div class="item-box" style="margin:0;">
+            <strong>Importar Arquivo JSON</strong>
+            <p class="small-text">Abra qualquer ficha <code>.json</code> ou backup exportado.</p>
+            <button class="primary small" onclick="document.getElementById('importFile').click()">Escolher Arquivo .json</button>
+          </div>
+        </div>
+        <div class="item-box">
+          <div class="item-top"><strong>Código Portátil da Ficha</strong><button class="small cyan" onclick="copyShareCode()">Copiar Código</button></div>
+          <textarea id="shareCodeOut" readonly style="font-size:0.72rem; min-height:80px; word-break:break-all;">${esc(b64)}</textarea>
+        </div>
+        <div class="item-box" style="margin:0;">
+          <strong>Importar por Código Colado</strong>
+          <textarea id="shareCodeIn" style="font-size:0.72rem; min-height:80px; margin:6px 0;" placeholder="Cole aqui o código ou JSON da ficha..."></textarea>
+          <button class="success small" onclick="importFromCode()">Importar Código</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function copyShareCode() {
+  const el = document.getElementById('shareCodeOut');
+  if (!el) return;
+  el.select();
+  if (navigator.clipboard) navigator.clipboard.writeText(el.value).catch(() => {});
+  showNoticeToast('Código copiado!', 'Cole no Discord ou WhatsApp para enviar sua ficha.', 'success');
+}
+
+function importFromCode() {
+  const raw = (document.getElementById('shareCodeIn')?.value || '').trim();
+  if (!raw) return;
+  try {
+    const jsonStr = raw.startsWith('{') ? raw : decodeURIComponent(escape(atob(raw)));
+    const parsed = JSON.parse(jsonStr);
+    handleImportedPayload(parsed, 'Código colado');
+  } catch {
+    showNoticeToast('Erro ao importar', 'Código ou JSON inválido.', 'error');
+  }
+}
+
+function handleImportedPayload(parsed, sourceName) {
+  if (Array.isArray(parsed.characters)) {
+    parsed.characters.forEach(ch => {
+      const norm = normalizeCharacter(ch);
+      norm.id = 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      characters.push(norm);
+    });
+    currentId = characters[characters.length - 1].id;
+    viewMode = 'sheet';
+    renderApp();
+    showNoticeToast('Backup importado!', `${parsed.characters.length} fichas adicionadas de ${sourceName}.`, 'success');
+    return;
+  }
+  const charData = parsed.character || parsed;
+  if (!charData.name || !charData.baseAttrs) throw new Error('inválido');
+  const norm = normalizeCharacter(charData);
+  norm.id = 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  characters.push(norm);
+  currentId = norm.id;
+  viewMode = 'sheet';
+  renderApp();
+  showNoticeToast('Ficha importada!', `${norm.name} foi salva no seu navegador.`, 'success');
+}
+
+// ---------------- FULL-SIZE CHARACTER CREATION WIZARD ----------------
+let wizState = {
+  name: 'Novo Feiticeiro',
+  level: 1,
+  method: 'fixed',
+  attrs: { for: 8, des: 14, con: 13, int: 15, sab: 12, car: 10 },
+  origin: 'Inato',
+  clan: 'Clã Gojo',
+  plus2: 'int',
+  plus1: 'des',
+  spec: 'Especialista em Técnica',
+  techName: 'Técnica Inata'
+};
+const POINT_BUY_COST = { 8: -2, 9: -1, 10: 0, 11: 2, 12: 3, 13: 4, 14: 5, 15: 7 };
+
+function openWizard() {
+  renderWizard();
+}
+
+function roll4d6DropLowest() {
+  ATTRS.forEach(a => {
+    const r = Array.from({ length: 4 }, () => Math.floor(Math.random() * 6) + 1).sort((x, y) => x - y);
+    wizState.attrs[a.key] = r[1] + r[2] + r[3];
+  });
+  renderWizard();
+}
+
+function renderWizard() {
+  const spent = ATTRS.reduce((acc, a) => acc + (POINT_BUY_COST[clamp(wizState.attrs[a.key], 8, 15)] ?? 0), 0);
+  const ptsLeft = 17 - spent;
+
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>Criar Nova Ficha — Livro Básico v2.0</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
+          <div class="field"><label>Nível Inicial</label><input type="number" min="1" max="20" value="${wizState.level}" onchange="wizState.level=clamp(+this.value||1,1,20)" /></div>
+          <div class="field"><label>Método de Atributos</label>
+            <select onchange="wizState.method=this.value; if(this.value==='fixed'){wizState.attrs={for:8,des:14,con:13,int:15,sab:12,car:10};} else if(this.value==='pointbuy'){wizState.attrs={for:10,des:10,con:10,int:10,sab:10,car:10};} renderWizard();">
+              <option value="fixed" ${wizState.method === 'fixed' ? 'selected' : ''}>Valores Fixos (15,14,13,12,10,8)</option>
+              <option value="pointbuy" ${wizState.method === 'pointbuy' ? 'selected' : ''}>Compra por Pontos (17 pts)</option>
+              <option value="roll" ${wizState.method === 'roll' ? 'selected' : ''}>Rolagem (4d6 descarta menor)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="item-box" style="margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <strong>Atributos Base</strong>
+            ${wizState.method === 'pointbuy' ? `<span class="pill ${ptsLeft >= 0 ? 'cyan' : 'red'}">Pontos Restantes: ${ptsLeft} / 17</span>` : ''}
+            ${wizState.method === 'roll' ? `<button class="small cyan" onclick="roll4d6DropLowest()">🎲 Rolar 4d6 (descarta menor)</button>` : ''}
+          </div>
+          <div class="grid-3">
+            ${ATTRS.map(a => `<div class="field"><label>${a.name}</label><input type="number" min="${wizState.method === 'pointbuy' ? 8 : 3}" max="${wizState.method === 'pointbuy' ? 15 : 20}" value="${wizState.attrs[a.key]}" onchange="wizState.attrs['${a.key}']=+this.value||10; renderWizard();" /></div>`).join('')}
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="field"><label>Origem</label><select onchange="wizState.origin=this.value; if(this.value==='Restringido') wizState.spec='Restringido'; if(this.value==='Sem Técnica' && wizState.spec==='Especialista em Técnica') wizState.spec='Lutador'; renderWizard();">${Object.keys(ORIGINS).map(o => `<option ${wizState.origin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+          <div class="field"><label>Especialização</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+          ${wizState.origin === 'Herdado' ? `<div class="field"><label>Clã Herdado</label><select onchange="wizState.clan=this.value">${Object.keys(CLANS).map(cl => `<option ${wizState.clan === cl ? 'selected' : ''}>${cl}</option>`).join('')}</select></div>` : ''}
+          <div class="field"><label>Bônus +2 Origem</label><select onchange="wizState.plus2=this.value">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus2 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+          <div class="field"><label>Bônus +1 Origem</label><select onchange="wizState.plus1=this.value">${ATTRS.map(a => `<option value="${a.key}" ${wizState.plus1 === a.key ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
+          <div class="field"><label>Nome da Técnica Amaldiçoada</label><input type="text" value="${esc(wizState.techName)}" oninput="wizState.techName=this.value" /></div>
+        </div>
+
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="primary" onclick="finishWizard()">Criar Ficha Automática ✓</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function finishWizard() {
+  const ch = createDefaultCharacter({
+    name: wizState.name || 'Novo Feiticeiro',
+    level: wizState.level,
+    grade: getSuggestedGrade(wizState.level),
+    origin: wizState.origin,
+    clan: wizState.clan,
+    spec: wizState.spec,
+    techName: wizState.techName,
+    keyAttr: wizState.plus2,
+    specCDAttr: SPECS[wizState.spec].cdAttrs[0],
+    baseAttrs: { ...wizState.attrs }
+  });
+  ch.originChoices.attrPlus2 = wizState.plus2;
+  ch.originChoices.attrPlus1 = wizState.plus1;
+  ch.skills = {};
+  SPECS[wizState.spec].fixedSkills.forEach(sk => { ch.skills[sk] = 'maestria'; });
+
+  const calc = computeSheet(ch);
+  ch.pvCur = calc.pvMax;
+  ch.peCur = calc.peMax;
+  characters.push(normalizeCharacter(ch));
+  currentId = ch.id;
+  viewMode = 'sheet';
+  activePage = 'combate';
+  renderApp();
+  showNoticeToast('Ficha criada!', `${ch.name} pronta para jogar.`, 'success');
+}
+
+// ---------------- MUTATIONS ----------------
+function setField(k, v) { currentChar()[k] = v; renderApp(); }
+function setFieldLive(k, v) {
+  currentChar()[k] = v;
+  saveCharacters();
+  if (k === 'name') {
+    const sel = document.getElementById('charSelect');
+    const opt = sel?.querySelector(`option[value="${currentId}"]`);
+    if (opt) opt.textContent = `${v} (Nív ${currentChar().level} • ${formatSpecLabel(currentChar())})`;
+  }
+}
+function setBaseAttr(k, v) { currentChar().baseAttrs[k] = Math.max(1, v || 10); renderApp(); }
+function setLevelAttrUp(k, v) { currentChar().levelAttrUps[k] = Math.max(0, v || 0); renderApp(); }
+function setManualAttr(k, v) { currentChar().manualAttrBonus[k] = v || 0; renderApp(); }
+function modRes(field, delta) { currentChar()[field] = (currentChar()[field] || 0) + delta; renderApp(); }
+function fullRes(field, maxV) { currentChar()[field] = maxV; renderApp(); }
+function changeOrigin(o) {
+  const c = currentChar(); c.origin = o;
+  // Informative only: do NOT force-overwrite user's specialization!
+  renderApp();
+}
+function applyLevelChangeWithDelta(mutatorFn, toastTitle = '') {
+  const c = currentChar();
+  const oldCalc = computeSheet(c);
+  mutatorFn(c);
+  const newCalc = computeSheet(c);
+  const dPV = newCalc.pvMax - oldCalc.pvMax;
+  const dPE = newCalc.peMax - oldCalc.peMax;
+  if (dPV > 0) c.pvCur = (c.pvCur ?? oldCalc.pvMax) + dPV;
+  if (dPE > 0) c.peCur = (c.peCur ?? oldCalc.peMax) + dPE;
+  c.pvCur = clamp(c.pvCur ?? newCalc.pvMax, 0, newCalc.pvMax);
+  c.peCur = clamp(c.peCur ?? newCalc.peMax, 0, newCalc.peMax);
+  c.level = newCalc.level;
+  renderApp();
+  if (toastTitle && (dPV !== 0 || dPE !== 0)) {
+    const unit = newCalc.isRestringido ? 'Vigor' : 'PE';
+    showNoticeToast(toastTitle, `Nível ${newCalc.level} • PV ${fmtSign(dPV)} (${newCalc.pvMax}) • ${unit} ${fmtSign(dPE)} (${newCalc.peMax}).`, 'success');
+  }
+}
+function changeSpec(s) {
+  applyLevelChangeWithDelta((c) => {
+    c.spec = s;
+    if (Array.isArray(c.multiclass) && c.multiclass.length) {
+      const dupIdx = c.multiclass.findIndex(m => m.spec === s);
+      if (dupIdx >= 0) {
+        c.primarySpecLevel = Math.max(1, parseInt(c.primarySpecLevel || 1, 10)) + Math.max(1, parseInt(c.multiclass[dupIdx].level || 1, 10));
+        c.multiclass.splice(dupIdx, 1);
+        if (!c.multiclass.length) {
+          c.level = c.primarySpecLevel;
+          c.primarySpecLevel = null;
+        }
+      }
+    }
+    if (!SPECS[s]?.cdAttrs?.includes(c.specCDAttr)) {
+      c.specCDAttr = SPECS[s].cdAttrs[0];
+    }
+  }, `Especialização: ${s}`);
+}
+function setTotalOrPrimaryLevel(newLv) {
+  const v = Math.max(1, parseInt(newLv || 1, 10));
+  applyLevelChangeWithDelta((c) => {
+    if (Array.isArray(c.multiclass) && c.multiclass.length > 0) {
+      const secSum = c.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+      c.primarySpecLevel = Math.max(1, v - secSum);
+      c.level = c.primarySpecLevel + secSum;
+    } else {
+      c.level = v;
+    }
+  }, 'Nível atualizado!');
+}
+function setPrimarySpecLevel(v) {
+  applyLevelChangeWithDelta((c) => {
+    c.primarySpecLevel = Math.max(1, parseInt(v || 1, 10));
+    const secSum = (c.multiclass || []).reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+    c.level = c.primarySpecLevel + secSum;
+  }, `Nível atualizado (${currentChar().spec})`);
+}
+function adjustSpecLevel(spName, delta) {
+  applyLevelChangeWithDelta((c) => {
+    const hasMulti = Array.isArray(c.multiclass) && c.multiclass.length > 0;
+    if (!hasMulti && spName === c.spec) {
+      c.level = Math.max(1, (parseInt(c.level || 1, 10)) + delta);
+      return;
+    }
+    if (!c.primarySpecLevel) c.primarySpecLevel = Math.max(1, parseInt(c.level || 1, 10));
+    if (spName === c.spec) {
+      c.primarySpecLevel = Math.max(1, c.primarySpecLevel + delta);
+    } else {
+      const m = (c.multiclass || []).find(x => x.spec === spName);
+      if (m) m.level = Math.max(1, (parseInt(m.level || 1, 10)) + delta);
+    }
+    const secSum = (c.multiclass || []).reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+    c.level = c.primarySpecLevel + secSum;
+  }, `${spName} ${delta >= 0 ? '+1' : '-1'} nível`);
+}
+function setCombatStyleSlot(idx, val) {
+  const c = currentChar();
+  const oc = c.originChoices;
+  oc.combatStyles = Array.isArray(oc.combatStyles) ? [...oc.combatStyles] : (oc.combatStyle ? [oc.combatStyle] : []);
+  while (oc.combatStyles.length <= idx) oc.combatStyles.push('');
+  oc.combatStyles[idx] = val;
+  if (idx === 0) oc.combatStyle = val || '';
+  renderApp();
+}
+function addExtraCombatStyle() {
+  const c = currentChar();
+  const oc = c.originChoices;
+  oc.combatStyles = Array.isArray(oc.combatStyles) ? [...oc.combatStyles] : (oc.combatStyle ? [oc.combatStyle] : []);
+  oc.combatStyles.push('');
+  renderApp();
+}
+function removeCombatStyleSlot(idx) {
+  const c = currentChar();
+  const oc = c.originChoices;
+  if (!Array.isArray(oc.combatStyles) || oc.combatStyles.length <= 1) return;
+  oc.combatStyles.splice(idx, 1);
+  oc.combatStyle = oc.combatStyles[0] || '';
+  renderApp();
+}
+function toggleFundamento(name) {
+  const c = currentChar();
+  const oc = c.originChoices;
+  oc.fundamentos = Array.isArray(oc.fundamentos) ? [...oc.fundamentos] : [];
+  const i = oc.fundamentos.indexOf(name);
+  if (i >= 0) oc.fundamentos.splice(i, 1);
+  else oc.fundamentos.push(name);
+  renderApp();
+}
+function openMulticlassScreen() {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const rows = Object.entries(SPECS).map(([spName, spDef]) => {
+    const req = spDef.multiclassReq || {};
+    let reqOk = true;
+    let reqNote = req.text || '';
+    if (req.restricted) {
+      reqOk = false;
+    } else if (Array.isArray(req.attrs)) {
+      reqOk = req.attrs.some(k => (calc.attrs[k]?.total || 0) >= (req.min || 16));
+    }
+    const already = spName === c.spec || (c.multiclass || []).some(m => m.spec === spName);
+    const peLabel = spDef.isVigor
+      ? `Vigor +${spDef.peLv}/nív`
+      : `PE +${spDef.peLv}/nív${spDef.addTechAttrToPE ? ' (+Mod Téc. 1×)' : ''}`;
+    return `
+      <div class="item-box" style="margin:0;">
+        <div class="item-top">
+          <div>
+            <strong>${esc(spName)}</strong>
+            <span class="pill">PV +${spDef.pvLv}+CON/nív • ${peLabel} • ${spDef.hitDie}</span>
+            ${already ? '<span class="pill cyan">Já possui</span>' : ''}
+            <span class="pill ${reqOk ? 'green' : 'gold'}">${reqOk ? `Req: ${esc(reqNote)} ✓` : `Req: ${esc(reqNote)} — livre p/ adicionar`}</span>
+          </div>
+          <button class="small primary" onclick="addMulticlass('${esc(spName)}')">${already ? '+1 Nível' : 'Adicionar'}</button>
+        </div>
+        <div class="small-text">Multiclasse (p. 53): recebe PV de nível subsequente (+${spDef.pvLv}+CON), ${peLabel}, Dado de Vida (${spDef.hitDie}) e habilidades base — sem novas maestrias de perícia/equipamento.</div>
+      </div>
+    `;
+  }).join('');
+  openOverlay(`
+    <div class="overlay-view">
+      <div class="overlay-header">
+        <h2>Adicionar Multiclasse (Livro Básico v2.0, p. 53)</h2>
+        <button class="small" onclick="closeOverlay()">Voltar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">Os requerimentos oficiais aparecem claramente abaixo, mas <b>não bloqueiam</b> sua escolha — você pode adicionar qualquer especialização livremente (ex.: votos, eventos de campanha ou homebrew).</p>
+        <div class="catalog-list-flow">${rows}</div>
+      </div>
+    </div>
+  `);
+}
+function addMulticlass(spName) {
+  applyLevelChangeWithDelta((c) => {
+    c.multiclass = Array.isArray(c.multiclass) ? c.multiclass : [];
+    if (!c.primarySpecLevel) c.primarySpecLevel = Math.max(1, parseInt(c.level || 1, 10));
+    if (spName === c.spec) {
+      c.primarySpecLevel += 1;
+    } else {
+      const existing = c.multiclass.find(m => m.spec === spName);
+      if (existing) existing.level = (parseInt(existing.level || 1, 10)) + 1;
+      else c.multiclass.push({ spec: spName, level: 1 });
+    }
+    const secSum = c.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+    c.level = c.primarySpecLevel + secSum;
+  }, `Multiclasse: ${spName}`);
+  closeOverlay();
+}
+function setMulticlassLevel(idx, v) {
+  const c = currentChar();
+  if (!c.multiclass || !c.multiclass[idx]) return;
+  const spName = c.multiclass[idx].spec;
+  applyLevelChangeWithDelta((ch) => {
+    ch.multiclass[idx].level = Math.max(1, parseInt(v || 1, 10));
+    const secSum = ch.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+    ch.level = Math.max(1, parseInt(ch.primarySpecLevel || 1, 10)) + secSum;
+  }, `Nível atualizado (${spName})`);
+}
+function removeMulticlass(idx) {
+  const c = currentChar();
+  if (!c.multiclass || !c.multiclass[idx]) return;
+  applyLevelChangeWithDelta((ch) => {
+    ch.multiclass.splice(idx, 1);
+    if (!ch.multiclass.length) {
+      ch.level = Math.max(1, parseInt(ch.primarySpecLevel || ch.level || 1, 10));
+      ch.primarySpecLevel = null;
+    } else {
+      const secSum = ch.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
+      ch.level = Math.max(1, parseInt(ch.primarySpecLevel || 1, 10)) + secSum;
+    }
+  }, 'Multiclasse removida');
+}
+function toggleConditionIdx(i) {
+  const name = window.CATALOG.conditions[i].name;
+  const c = currentChar();
+  const pos = c.activeConditions.indexOf(name);
+  if (pos >= 0) c.activeConditions.splice(pos, 1); else c.activeConditions.push(name);
+  renderApp();
+}
+function toggleDeathSave(kind, idx) { currentChar().deathSaves[kind][idx] = !currentChar().deathSaves[kind][idx]; renderApp(); }
+function spendHitDie(die) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  if ((c.hitDiceSpent?.[die] || 0) >= calc.hitDice[die]) { showNoticeToast('Sem Dados de Vida', `Sem dados ${die} disponíveis.`, 'error'); return; }
+  c.hitDiceSpent[die] = (c.hitDiceSpent[die] || 0) + 1;
+  const con = calc.attrs.con.mod;
+  const total = rollExpression(`Dado de Vida (${die})`, `1${die}${fmtSign(con)}`, 'normal') || 1;
+  c.pvCur = Math.min(calc.pvMax, c.pvCur + Math.max(1, total));
+  renderApp();
+}
+function rollAttr(key) {
+  const at = computeSheet(currentChar()).attrs[key];
+  rollExpression(`Atributo: ${at.name}`, `1d20${fmtSign(at.mod)}`);
+}
+function rollSkillIdx(idx) {
+  const sk = computeSheet(currentChar()).skills[SKILLS_DEF[idx].name];
+  rollExpression(sk.name, `1d20${fmtSign(sk.total)}`);
+}
+function cycleSkillStateIdx(idx) {
+  const rawName = SKILLS_DEF[idx].name;
+  const c = currentChar();
+  const sk = SKILLS_DEF[idx];
+  const cur = c.skills[rawName] || 'none';
+  if (sk.noEspec) c.skills[rawName] = cur === 'none' ? 'maestria' : 'none';
+  else c.skills[rawName] = cur === 'none' ? 'maestria' : cur === 'maestria' ? 'especialista' : 'none';
+  renderApp();
+}
+function setSkillOutrosIdx(idx, v) { currentChar().skillOutros[SKILLS_DEF[idx].name] = v; renderApp(); }
+function setCustomSkillName(key, v) { currentChar().customSkillNames[key] = v; saveCharacters(); }
+function applySpecSkills() {
+  const c = currentChar();
+  (SPECS[c.spec]?.fixedSkills || []).forEach(sk => { if (!c.skills[sk] || c.skills[sk] === 'none') c.skills[sk] = 'maestria'; });
+  renderApp();
+}
+function setOriginChoice(k, v) { currentChar().originChoices[k] = v; renderApp(); }
+function setRestringidoPlus(k, v) { currentChar().originChoices.restringidoPlus[k] = Math.max(0, v || 0); renderApp(); }
+function setPickMap(mapKey, attrKey, v) { currentChar().originChoices[mapKey][attrKey] = Math.max(0, v || 0); renderApp(); }
+function addDerivadoCap(k) { currentChar().originChoices.derivadoCapUps.push(k); renderApp(); }
+function removeDerivadoCap(i) { currentChar().originChoices.derivadoCapUps.splice(i, 1); renderApp(); }
+function removeAnatomy(i) { currentChar().originChoices.anatomies.splice(i, 1); renderApp(); }
+function removeDadiva(i) { currentChar().originChoices.dadivas.splice(i, 1); renderApp(); }
+function removeTalent(i) { currentChar().talents.splice(i, 1); renderApp(); }
+function removeSpecAb(i) { currentChar().specAbilities.splice(i, 1); renderApp(); }
+function updateSpecAb(i, k, v) { currentChar().specAbilities[i][k] = v; renderApp(); }
+function setTechField(k, v) { currentChar().technique[k] = v; renderApp(); }
+function setTechFieldLive(k, v) { currentChar().technique[k] = v; saveCharacters(); }
+function setAptLevel(k, v) { currentChar().aptitudeLevels[k] = Math.max(0, v || 0); renderApp(); }
+function removeAptitude(i) { currentChar().aptitudes.splice(i, 1); renderApp(); }
+function useTechSkill(idx, cost) {
+  const c = currentChar();
+  const sk = c.technique.skills[idx];
+  const deficit = c.peCur < cost;
+  c.peCur = Math.max(0, c.peCur - cost);
+  renderApp();
+  showNoticeToast(
+    `${sk.name} ativada (-${cost} PE)`,
+    deficit ? `Aviso: PE ficou abaixo do custo (zerado em 0 PE).` : `Restam ${c.peCur} PE.`,
+    deficit ? 'error' : 'success'
+  );
+}
+function rollTechSkillDmg(idx) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const sk = c.technique.skills[idx];
+  const dInfo = computeTechSkillDamage(sk, c, calc);
+  if (dInfo.dmgFormula) rollExpression(`${sk.name} (Dano/Cura)`, dInfo.dmgFormula, 'normal');
+}
+function removeTechSkill(idx) { currentChar().technique.skills.splice(idx, 1); renderApp(); }
+function setUniformMod(id) { currentChar().uniform.modId = id; renderApp(); }
+function setShield(id) { currentChar().shield.id = id; renderApp(); }
+function toggleUniformPropIdx(i) {
+  const p = UNIFORM_PROPS[i].name;
+  const props = currentChar().uniform.props;
+  const pos = props.indexOf(p);
+  if (pos >= 0) props.splice(pos, 1); else props.push(p);
+  renderApp();
+}
+function addUnarmedWeapon() {
+  currentChar().weapons.unshift({
+    id: 'w_unarmed_' + Date.now(), name: 'Ataque Desarmado (Punhos)', cat: 'Simples', group: 'Pugilato',
+    dmg: 'Desarmado', crit: 20, type: 'Impacto', props: 'Desarmado', attr: 'for', skill: 'Luta',
+    ranged: false, hasMaestria: true, cursedProps: [], equipped: true, spaces: 0,
+    customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: ''
+  });
+  renderApp();
+}
+function toggleWeaponEquipped(i) { currentChar().weapons[i].equipped = !currentChar().weapons[i].equipped; renderApp(); }
+function removeWeapon(i) { currentChar().weapons.splice(i, 1); renderApp(); }
+function rollWeaponAttack(idx) {
+  const c = currentChar(); const w = c.weapons[idx];
+  rollExpression(`${w.name} (Ataque)`, `1d20${fmtSign(computeWeaponRoll(w, c, computeSheet(c)).hitBonus)}`);
+}
+function rollWeaponDamage(idx, useSecondary = false) {
+  const c = currentChar(); const w = c.weapons[idx];
+  const r = computeWeaponRoll(w, c, computeSheet(c));
+  const f = (useSecondary && r.secondaryDmgFormula) ? r.secondaryDmgFormula : r.dmgFormula;
+  rollExpression(`${w.name} (Dano${useSecondary ? ' 2M' : ''})`, f, 'normal');
+}
+function toggleItemEquipped(i) { currentChar().inventory[i].equipped = !currentChar().inventory[i].equipped; renderApp(); }
+function modItemQty(i, d) { currentChar().inventory[i].qty = Math.max(1, (currentChar().inventory[i].qty || 1) + d); renderApp(); }
+function removeInvItem(i) { currentChar().inventory.splice(i, 1); renderApp(); }
+function useConsumableItem(idx) {
+  const c = currentChar(); const calc = computeSheet(c); const it = c.inventory[idx];
+  const cons = (window.CATALOG?.specialItems || []).find(x => x.name === it.name)?.consumable;
+  if (!cons) return;
+  if (cons.kind === 'pe' || cons.kind === 'vigor') {
+    c.peCur = Math.min(calc.peMax, c.peCur + cons.value);
+    showNoticeToast(`${it.name} usado`, `Recuperou +${cons.value} ${cons.kind === 'vigor' ? 'Vigor' : 'PE'}.`, 'success');
+  } else if (cons.kind === 'pvRoll') {
+    const healed = rollExpression(`Uso: ${it.name}`, cons.dice) || 0;
+    c.pvCur = Math.min(calc.pvMax, c.pvCur + healed);
+  }
+  if (it.qty > 1) it.qty -= 1; else c.inventory.splice(idx, 1);
+  renderApp();
+}
+function setShikiField(i, k, v) { currentChar().shikigamis[i][k] = v; renderApp(); }
+function setShikiFieldLive(i, k, v) { currentChar().shikigamis[i][k] = v; saveCharacters(); }
+function setShikiAttr(i, k, v) { currentChar().shikigamis[i].attrs[k] = Math.max(1, v || 8); renderApp(); }
+function removeShikigami(i) { currentChar().shikigamis.splice(i, 1); renderApp(); }
+function modShikiPV(i, d) {
+  const c = currentChar(); const sh = c.shikigamis[i];
+  const sc = computeShikigami(sh, computeSheet(c));
+  sh.pvCur = clamp((sh.pvCur ?? sc.pvMax) + d, 0, sc.pvMax);
+  renderApp();
+}
+function fullShikiPV(i) {
+  const c = currentChar(); const sh = c.shikigamis[i];
+  sh.pvCur = computeShikigami(sh, computeSheet(c)).pvMax;
+  renderApp();
+}
+function rollShikiAttr(i, k) {
+  const c = currentChar(); const sh = c.shikigamis[i];
+  const sc = computeShikigami(sh, computeSheet(c));
+  rollExpression(`${sh.name}: ${k.toUpperCase()}`, `1d20${fmtSign(sc.attrs[k].mod)}`);
+}
+function toggleShikiSkill(i, skName) {
+  const sh = currentChar().shikigamis[i];
+  sh.skills = Array.isArray(sh.skills) ? sh.skills : [];
+  const pos = sh.skills.indexOf(skName);
+  if (pos >= 0) sh.skills.splice(pos, 1); else sh.skills.push(skName);
+  renderApp();
+}
+function rollShikiSkill(i, skName) {
+  const c = currentChar(); const sh = c.shikigamis[i];
+  const sc = computeShikigami(sh, computeSheet(c));
+  const sk = sc.skills[skName];
+  if (sk) rollExpression(`${sh.name}: ${skName}`, `1d20${fmtSign(sk.total)}`);
+}
+function rollShikiActionHit(shIdx, actIdx) {
+  const c = currentChar(); const sh = c.shikigamis[shIdx];
+  const act = sh.actionsList[actIdx];
+  const sc = computeShikigami(sh, computeSheet(c));
+  const ac = sc.actionsComputed[actIdx];
+  rollExpression(`${sh.name} — ${act.name} (Acerto)`, `1d20${fmtSign(ac.hitBonus)}`);
+}
+function rollShikiActionDmg(shIdx, actIdx) {
+  const c = currentChar(); const sh = c.shikigamis[shIdx];
+  const act = sh.actionsList[actIdx];
+  const sc = computeShikigami(sh, computeSheet(c));
+  const ac = sc.actionsComputed[actIdx];
+  if (ac?.dmgFormula) rollExpression(`${sh.name} — ${act.name} (Dano/Cura)`, ac.dmgFormula, 'normal');
+}
+function toggleShikiItemActive(shIdx, kind, itemIdx) {
+  const sh = currentChar().shikigamis[shIdx];
+  const arr = kind === 'action' ? sh.actionsList : sh.featuresList;
+  if (!arr || !arr[itemIdx]) return;
+  arr[itemIdx].active = arr[itemIdx].active === false ? true : false;
+  renderApp();
+}
+function removeShikiItem(shIdx, kind, itemIdx) {
+  const sh = currentChar().shikigamis[shIdx];
+  const arr = kind === 'action' ? sh.actionsList : sh.featuresList;
+  if (arr) arr.splice(itemIdx, 1);
+  renderApp();
+}
+function toggleTraining(id, idx) {
+  const c = currentChar();
+  c.trainings[id] = c.trainings[id] || [false, false, false, false, false];
+  c.trainings[id][idx] = !c.trainings[id][idx];
+  renderApp();
+}
+function addBlankVoto() {
+  currentChar().votos.push({ id: 'v_' + Date.now(), name: 'Novo Voto de Restrição', type: 'Voto Próprio', status: 'Ativo', mode: 'extra', parties: 'Consigo mesmo', condition: '', benefit: '', penalty: '', effects: [{ type: 'none', value: 0, target: 'for' }] });
+  renderApp();
+}
+function addPresetVoto(i) {
+  const p = JSON.parse(JSON.stringify(VOTO_PRESETS[i])); p.id = 'v_' + Date.now();
+  currentChar().votos.push(p); renderApp();
+}
+function setVotoField(i, k, v) { currentChar().votos[i][k] = v; renderApp(); }
+function setVotoFieldLive(i, k, v) { currentChar().votos[i][k] = v; saveCharacters(); }
+function detectVotoEffects(i) {
+  const v = currentChar().votos[i];
+  const text = `${v.condition || ''} ${v.benefit || ''}`;
+  const found = parsePortugueseModifiers(text);
+  if (!found.length) {
+    showNoticeToast('Nenhum bônus detectado', 'Escreva ex.: "+2 dados de dano", "+3 em força" ou "+4 de RD" no Benefício.', 'error');
+    return;
+  }
+  const existing = (v.effects || []).filter(ef => ef.type && ef.type !== 'none' && !ef.autoDetected);
+  const mapped = found.map(f => f.type === 'derived' ? { type: f.target, value: f.value, autoDetected: true } : { ...f });
+  v.effects = [...existing, ...mapped];
+  renderApp();
+  showNoticeToast('Bônus detectados!', `${mapped.length} modificador(es) adicionado(s) ao voto.`, 'success');
+}
+function addVotoEffect(i) { currentChar().votos[i].effects.push({ type: 'dmgDice', value: 1, target: 'for' }); renderApp(); }
+function setVotoEff(i, ei, k, v) {
+  const ef = currentChar().votos[i].effects[ei]; ef[k] = v;
+  if (k === 'type' && v === 'peMultiplier' && !ef.value) ef.value = 1.2;
+  if (k === 'type' && v === 'extraDmgDice' && typeof ef.value !== 'string') ef.value = '1d6';
+  if (k === 'type' && (v === 'attr' || v === 'attrMaxCap') && !ef.target) ef.target = 'for';
+  if (k === 'type' && v === 'skillBonus' && !ef.target) ef.target = 'Feitiçaria';
+  renderApp();
+}
+function removeVotoEffect(i, ei) { currentChar().votos[i].effects.splice(ei, 1); renderApp(); }
+function removeVoto(i) { openConfirmOverlay('Excluir Voto de Restrição', `Remover "${currentChar().votos[i].name}"?`, `doRemoveVoto(${i})`); }
+function doRemoveVoto(i) { currentChar().votos.splice(i, 1); closeOverlay(); }
+function setAppField(k, v) { currentChar().appearance[k] = v; saveCharacters(); }
+
+// ---------------- REST & MANAGEMENT ----------------
+function shortRest() {
+  const c = currentChar(); const calc = computeSheet(c);
+  const recPE = Math.floor(calc.peMax / 2);
+  c.peCur = Math.min(calc.peMax, c.peCur + recPE);
+  renderApp();
+  showNoticeToast('Descanso Curto (2–4h)', `+${recPE} ${calc.isRestringido ? 'Vigor' : 'PE'} recuperados!`, 'success');
+}
+function longRest() {
+  const c = currentChar(); const calc = computeSheet(c);
+  c.pvCur = calc.pvMax; c.peCur = calc.peMax;
+  c.hitDiceSpent = { d12: 0, d10: 0, d8: 0 };
+  const recInt = Math.floor(calc.integridadeMax / 2);
+  c.integridadeCur = Math.min(calc.integridadeMax, c.integridadeCur + recInt);
+  renderApp();
+  showNoticeToast('Descanso Longo (8h)', `PV/PE cheios e +${recInt} Integridade.`, 'success');
+}
+function switchCharacter(id) { currentId = id; viewMode = 'sheet'; renderApp(); }
+function duplicateCharacter() {
+  const copy = JSON.parse(JSON.stringify(currentChar()));
+  copy.id = 'char_' + Date.now(); copy.name += ' (Cópia)';
+  characters.push(normalizeCharacter(copy)); currentId = copy.id; viewMode = 'sheet'; renderApp();
+  showNoticeToast('Ficha duplicada', `${copy.name} criada.`, 'success');
+}
+function requestDeleteCharacter() {
+  openConfirmOverlay('Excluir Ficha', `Excluir "${currentChar().name}"? Essa ação não pode ser desfeita.`, 'doDeleteCharacter()');
+}
+function doDeleteCharacter() {
+  characters = characters.filter(x => x.id !== currentId);
+  if (characters.length > 0) {
+    currentId = characters[0].id;
+    viewMode = 'sheet';
+  } else {
+    currentId = null;
+    viewMode = 'home';
+  }
+  renderApp();
+}
+function exportSingleJSON() {
+  const c = currentChar();
+  downloadJSON({ system: 'Feiticeiros & Maldições v2.0', exportedAt: new Date().toISOString(), character: c }, `${c.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_') || 'ficha'}.fem.json`);
+}
+function exportAllJSON() {
+  downloadJSON({ system: 'Feiticeiros & Maldições v2.0', exportedAt: new Date().toISOString(), characters }, 'backup_todas_fichas_fem.json');
+}
+function downloadJSON(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+}
+function importJSON(ev) {
+  const file = ev.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try { handleImportedPayload(JSON.parse(e.target.result), file.name); }
+    catch { showNoticeToast('Erro ao importar', 'Arquivo JSON inválido.', 'error'); }
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+
+// ---------------- v2.4: UNIFORM GRADE, SHIELD PROPS, KITS, DOMAIN & DETAIL MODAL ----------------
+function setUniformGrade(id) {
+  const c = currentChar();
+  if (!c) return;
+  c.uniform = c.uniform || { modId: 'padrao', grade: 'comum', props: [] };
+  c.uniform.grade = id;
+  renderApp();
+}
+
+function toggleShieldPropIdx(i) {
+  const c = currentChar();
+  const p = SHIELD_PROPS[i]?.name;
+  if (!c || !p) return;
+  c.shield = c.shield || { id: 'nenhum', props: [] };
+  c.shield.props = Array.isArray(c.shield.props) ? c.shield.props : [];
+  const pos = c.shield.props.indexOf(p);
+  if (pos >= 0) c.shield.props.splice(pos, 1);
+  else c.shield.props.push(p);
+  renderApp();
+}
+
+function removeKit(idx) {
+  const c = currentChar();
+  if (!c || !Array.isArray(c.kits)) return;
+  c.kits.splice(idx, 1);
+  renderApp();
+}
+
+function rollKitCheck(idx) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const k = (calc.kitsComputed || []).find(x => x.idx === idx);
+  if (!k) return;
+  rollExpression(`${k.name} (${k.skill})`, `1d20${fmtSign(k.rollBonus)}`);
+}
+
+function rollKitCraft(idx, costTier, cd) {
+  const c = currentChar();
+  const calc = computeSheet(c);
+  const k = (calc.kitsComputed || []).find(x => x.idx === idx);
+  if (!k) return;
+  const total = rollExpression(`${k.name} — Criar ${k.craftType || 'Item'} C${costTier} (CD ${cd})`, `1d20${fmtSign(k.rollBonus)}`);
+  if (typeof total === 'number') {
+    const ok = total >= cd;
+    const warn = costTier > k.maxCraftCost ? ` (acima da ref. C${k.maxCraftCost} do nív. ${calc.level})` : '';
+    showNoticeToast(
+      ok ? `Criação: Sucesso! (${total} vs CD ${cd})` : `Criação: Falha (${total} vs CD ${cd})`,
+      `${k.name} • ${k.skill} (1d20${fmtSign(k.rollBonus)}) • ${k.craftType || 'Item'} C${costTier}${warn}`,
+      ok ? 'success' : 'error'
+    );
+  }
+}
+
+function setKitBuffField(k, v) {
+  const c = currentChar();
+  if (!c) return;
+  c.kitBuffs = c.kitBuffs || { armeiroWeapon: false, armeiroShield: false, armeiroMaestria: 0, cookMaestria: 0, mealProps: [] };
+  c.kitBuffs[k] = v;
+  renderApp();
+}
+
+function toggleCookMeal(name) {
+  const c = currentChar();
+  if (!c) return;
+  c.kitBuffs = c.kitBuffs || { armeiroWeapon: false, armeiroShield: false, armeiroMaestria: 0, cookMaestria: 0, mealProps: [] };
+  c.kitBuffs.mealProps = Array.isArray(c.kitBuffs.mealProps) ? c.kitBuffs.mealProps : [];
+  const i = c.kitBuffs.mealProps.indexOf(name);
+  if (i >= 0) c.kitBuffs.mealProps.splice(i, 1);
+  else c.kitBuffs.mealProps.push(name);
+  renderApp();
+}
+
+function applyCookInstant(kind) {
+  const c = currentChar();
+  if (!c) return;
+  const calc = computeSheet(c);
+  const cookM = calc.kitBuffsCalc?.cookM || calc.maestria;
+  if (kind === 'pv') {
+    const amt = 5 * cookM;
+    c.pvTemp = (parseInt(c.pvTemp || 0, 10) || 0) + amt;
+    renderApp();
+    showNoticeToast('Refeição Revigorante', `+${amt} PV Temporários adicionados (5 × Maestria ${cookM}).`, 'success');
+  } else if (kind === 'pe') {
+    const amt = 2 * cookM;
+    c.peTemp = (parseInt(c.peTemp || 0, 10) || 0) + amt;
+    renderApp();
+    showNoticeToast('Refeição Energética', `+${amt} PE Temporários adicionados (2 × Maestria ${cookM}).`, 'success');
+  } else if (kind === 'alma') {
+    const amt = 5 * cookM;
+    c.integridadeTemp = (parseInt(c.integridadeTemp || 0, 10) || 0) + amt;
+    renderApp();
+    showNoticeToast('Refeição Cativante', `+${amt} Integridade Temporária adicionada (5 × Maestria ${cookM}).`, 'success');
+  }
+}
+
+function setDomainCostOverride(v) {
+  const c = currentChar();
+  if (!c) return;
+  c.technique.domainCostOverride = (v === '' || v === null || v === undefined) ? null : Math.max(0, parseInt(v, 10) || 0);
+  renderApp();
+}
+
+function toggleDomainFlag(k) {
+  const c = currentChar();
+  if (!c) return;
+  c.technique[k] = !c.technique[k];
+  renderApp();
+}
+
+function adjustDomainSize(delta) {
+  const c = currentChar();
+  if (!c) return;
+  const next = clamp((parseFloat(c.technique.domainSizeDelta || 0) || 0) + delta, -6, 18);
+  c.technique.domainSizeDelta = Math.round(next * 10) / 10;
+  renderApp();
+}
+
+function resetDomainSize() {
+  const c = currentChar();
+  if (!c) return;
+  c.technique.domainSizeDelta = 0;
+  renderApp();
+}
+
+function activateDomain() {
+  const c = currentChar();
+  if (!c) return;
+  const dm = computeSheet(c).domain;
+  const hadEnough = c.peCur >= dm.peCost;
+  c.peCur = Math.max(0, c.peCur - dm.peCost);
+  c.technique.domainActive = true;
+  c.technique.domainRound = 1;
+  c.technique.domainBurnout = 0;
+  renderApp();
+  showNoticeToast(
+    hadEnough ? 'Expansão de Domínio Ativada!' : 'Domínio Ativado (PE Insuficiente)',
+    `${dm.name || dm.type} • -${dm.peCost} PE • Duração padrão: ${dm.duration} rod.${hadEnough ? '' : ' (PE zerado — controle manual livre).'}`,
+    hadEnough ? 'success' : 'info'
+  );
+}
+
+function deactivateDomain() {
+  const c = currentChar();
+  if (!c) return;
+  const dm = computeSheet(c).domain;
+  c.technique.domainActive = false;
+  c.technique.domainRound = 0;
+  c.technique.domainBurnout = dm.burnoutTurns;
+  renderApp();
+  showNoticeToast(
+    'Domínio Encerrado',
+    `Exaustão de Técnica: ${dm.burnoutTurns} turno(s) (LB p. 211). Use "Curar (-2 PE/ER)" se tiver Energia Reversa.`,
+    'info'
+  );
+}
+
+function advanceDomainRound() {
+  const c = currentChar();
+  if (!c) return;
+  const dm = computeSheet(c).domain;
+  c.technique.domainRound = (parseInt(c.technique.domainRound || 1, 10) || 1) + 1;
+  renderApp();
+  if (c.technique.domainRound > dm.duration) {
+    showNoticeToast(
+      'Duração Padrão Excedida',
+      `Rodada ${c.technique.domainRound}/${dm.duration}: você pode manter manualmente ou clicar em "Encerrar".`,
+      'info'
+    );
+  }
+}
+
+function stepDomainBurnout(delta) {
+  const c = currentChar();
+  if (!c) return;
+  c.technique.domainBurnout = Math.max(0, (parseInt(c.technique.domainBurnout || 0, 10) || 0) + delta);
+  renderApp();
+}
+
+function healDomainBurnout() {
+  const c = currentChar();
+  if (!c) return;
+  c.peCur = Math.max(0, c.peCur - 2);
+  c.technique.domainBurnout = 0;
+  renderApp();
+  showNoticeToast('Exaustão Curada!', 'Exaustão de técnica removida via Energia Reversa (-2 PE).', 'success');
+}
+
+function rollDomainClash() {
+  const c = currentChar();
+  if (!c) return;
+  const dm = computeSheet(c).domain;
+  const mode = (globalRollMode === 'normal' && dm.treinoClashAdv) ? 'adv' : null;
+  rollExpression(`Confronto de Domínio (${dm.name || dm.type})`, `1d20${fmtSign(dm.clashBonus)}`, mode);
+}
+
+function rollDomainEnvDamage() {
+  const c = currentChar();
+  if (!c) return;
+  const dm = computeSheet(c).domain;
+  rollExpression(`Dano Ambiental (${dm.name || dm.type})`, dm.tables.envDmg, 'normal');
+}
+
+function openDomainEffectsEditor() {
+  openUniversalEditor('domainEffects', 0);
+}
+
+const WEAPON_PROP_CODES = {
+  A: { name: 'Alcance', desc: 'Aumenta o alcance corpo-a-corpo em +1,5m (ou indica alcance em armas à distância).' },
+  D: { name: 'Dupla', desc: 'Pode ser usada para atacar com ambas as extremidades (bônus de arma secundária).' },
+  E: { name: 'Especial', desc: 'Possui regras próprias descritas na tabela de armas do Livro Básico.' },
+  F: { name: 'Fina', desc: 'Permite usar Destreza (DES) no lugar de Força (FOR) para ataque e dano.' },
+  L: { name: 'Leve', desc: 'Fácil de manusear; ideal para combate com duas armas.' },
+  M: { name: 'Munição', desc: 'Consome munição a cada disparo (flechas, projéteis, etc.).' },
+  P: { name: 'Pesada', desc: 'Arma massiva; criaturas pequenas sofrem desvantagem ao empunhá-la.' },
+  R: { name: 'Recarga', desc: 'Exige recarregar entre disparos conforme a descrição da arma.' },
+  V: { name: 'Versátil', desc: 'Pode ser empunhada com 1 ou 2 mãos (usa o dano maior em duas mãos).' },
+  Ar: { name: 'Arremesso', desc: 'Pode ser arremessada usando o alcance indicado.' },
+  '2M': { name: 'Duas Mãos', desc: 'Exige ambas as mãos para ser empunhada em combate.' }
+};
+
+function decodeWeaponPropCodes(propsStr) {
+  if (!propsStr || propsStr === '-') return [];
+  const rawTokens = String(propsStr).split(/[|,/;]+/).map(s => s.trim()).filter(Boolean);
+  const out = [];
+  rawTokens.forEach(tok => {
+    const code = tok.split(/[\s(:]/)[0];
+    if (WEAPON_PROP_CODES[code]) {
+      out.push({ code: tok, name: WEAPON_PROP_CODES[code].name, desc: WEAPON_PROP_CODES[code].desc });
+    } else if (WEAPON_PROP_CODES[tok]) {
+      out.push({ code: tok, name: WEAPON_PROP_CODES[tok].name, desc: WEAPON_PROP_CODES[tok].desc });
+    } else {
+      out.push({ code: tok, name: tok, desc: 'Propriedade especial / descritiva da arma.' });
+    }
+  });
+  return out;
+}
+
+function detectScalingBadge(text) {
+  const txt = String(text || '').toLowerCase();
+  const mSpec = txt.match(/n[íi]vel de (lutador|especialista em combate|especialista em t[ée]cnica|controlador|suporte|restringido)/);
+  if (mSpec) return { label: `Escala: Nível de ${mSpec[1]}`, cls: 'gold' };
+  if (/n[íi]vel de personagem|a cada \d+ n[íi]veis|nos n[íi]veis \d+|n[íi]vel \d+/.test(txt)) {
+    return { label: 'Escala: Nível de Personagem', cls: 'cyan' };
+  }
+  return null;
+}
+
+function closeDetailModal() {
+  const bd = document.getElementById('detailModalBackdrop');
+  if (bd) bd.classList.remove('open');
+}
+
+function openDetailModal(kind, refA, refB) {
+  const c = currentChar();
+  const calc = c ? computeSheet(c) : null;
+  let title = 'Detalhes';
+  let pills = [];
+  let meta = [];
+  let desc = '';
+  let sections = [];
+  let actions = [];
+
+  const metaCell = (k, v) => `<div class="detail-meta-cell"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
+  const addSection = (t, bodyHtml) => {
+    if (bodyHtml) sections.push(`<div class="detail-section"><div class="detail-section-title">${esc(t)}</div>${bodyHtml}</div>`);
+  };
+
+  if (kind === 'weapon' && c && c.weapons[refA]) {
+    const w = c.weapons[refA];
+    const r = computeWeaponRoll(w, c, calc);
+    title = w.name;
+    pills = [
+      w.cat ? `<span class="pill">${esc(w.cat)}</span>` : '',
+      w.group ? `<span class="pill cyan">${esc(w.group)}</span>` : '',
+      w.equipped ? '<span class="pill green">Equipada</span>' : '<span class="pill">Guardada</span>',
+      r.isManual ? '<span class="pill gold">Dano Manual</span>' : ''
+    ].filter(Boolean);
+    meta = [
+      metaCell('Acerto', `1d20${fmtSign(r.hitBonus)}`),
+      metaCell('Dano Efetivo', r.displayDmg),
+      metaCell('Dano Base / Auto', `${w.dmg} / ${r.autoDmgFormula}`),
+      metaCell('Crítico', `${r.crit}`),
+      metaCell('Tipo de Dano', w.type || '-'),
+      metaCell('Atributo / Perícia', `${(w.attr || 'for').toUpperCase()} / ${w.skill || 'Luta'}`)
+    ];
+    if (r.secondaryDmgFormula) meta.push(metaCell('Duas Mãos (2M)', r.secondaryDmgFormula));
+    const decoded = decodeWeaponPropCodes(w.props);
+    if (decoded.length) {
+      addSection('Propriedades da Arma', decoded.map(d => `<div style="margin-bottom:4px;"><b>${esc(d.code)} (${esc(d.name)}):</b> <span class="muted">${esc(d.desc)}</span></div>`).join(''));
+    }
+    const cProps = (w.cursedProps || []).map(pn => WEAPON_PROPS.find(p => p.name === pn) || { name: pn, desc: 'Propriedade amaldiçoada personalizada.' });
+    if (cProps.length) {
+      addSection('Propriedades Amaldiçoadas Ativas (LB pp. 174–175)', cProps.map(p => `<div style="margin-bottom:4px;"><span class="pill cyan">${esc(p.name)}</span> <span class="muted">${esc(p.desc)}</span></div>`).join(''));
+    }
+    if (r.breakdown?.length) {
+      addSection('Composição do Cálculo (Bônus Conectados)', `<div class="muted">${esc(r.breakdown.join(' • '))}</div>`);
+    }
+    desc = w.desc || 'Arma cadastrada na ficha. Todos os bônus de talentos, habilidades, técnicas, propriedades e kits são somados automaticamente.';
+    actions = [
+      `<button class="small cyan" onclick="rollWeaponAttack(${refA})">🎲 Atacar</button>`,
+      `<button class="small primary" onclick="rollWeaponDamage(${refA}, false)">🎲 Dano</button>`,
+      `<button class="small" onclick="closeDetailModal(); openWeaponPropsScreen(${refA})">Propriedades</button>`,
+      `<button class="small" onclick="closeDetailModal(); openWeaponEditor(${refA})">Editar</button>`
+    ];
+  } else if (kind === 'talent' && c && c.talents[refA]) {
+    const t = c.talents[refA];
+    const cat = (window.CATALOG?.talents || []).find(x => x.name === t.name);
+    title = t.name;
+    desc = t.desc || cat?.desc || '';
+    const sc = detectScalingBadge(desc);
+    pills = [
+      t.isCustom ? '<span class="pill gold">Criado</span>' : '<span class="pill cyan">Talento</span>',
+      t.active === false ? '<span class="pill">Inativo</span>' : '<span class="pill green">Ativo</span>',
+      sc ? `<span class="pill ${sc.cls}">${esc(sc.label)}</span>` : ''
+    ].filter(Boolean);
+    if (t.choice) meta.push(metaCell('Escolha', [t.choice, t.choice2, t.choice3].filter(Boolean).join(', ')));
+    if (cat?.prereq) meta.push(metaCell('Pré-requisito (Ref.)', cat.prereq));
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('talent', t, c.spec)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('talent', ${refA})">Editar</button>`];
+  } else if (kind === 'specAbility' && c && c.specAbilities[refA]) {
+    const sa = c.specAbilities[refA];
+    const spKey = sa.spec || c.spec;
+    const cat = ((window.CATALOG?.specAbilities || {})[spKey] || []).find(x => x.name === sa.name);
+    title = sa.name;
+    desc = sa.desc || cat?.desc || '';
+    const sc = detectScalingBadge(desc);
+    pills = [
+      `<span class="pill crimson">${esc(spKey)}</span>`,
+      sa.isCustom ? '<span class="pill gold">Criado</span>' : '',
+      sa.active === false ? '<span class="pill">Inativo</span>' : '<span class="pill green">Ativo</span>',
+      sc ? `<span class="pill ${sc.cls}">${esc(sc.label)}</span>` : ''
+    ].filter(Boolean);
+    meta = [
+      metaCell('Custo', sa.cost || '-'),
+      metaCell('Usos', `${sa.curUses || 0} / ${sa.maxUses || '∞'}`)
+    ];
+    if (sa.choice) meta.push(metaCell('Escolha', [sa.choice, sa.choice2].filter(Boolean).join(', ')));
+    if (cat?.prereq) meta.push(metaCell('Pré-requisito (Ref.)', cat.prereq));
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('specAbility', sa, spKey)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('specAbility', ${refA})">Editar</button>`];
+  } else if (kind === 'baseAbility' && c) {
+    const spDef = SPECS[refA];
+    const ba = spDef?.baseAbilities?.[refB];
+    if (ba) {
+      const spLv = calc.specLevels?.[refA] || 0;
+      const unlocked = spLv >= ba.minLv;
+      title = ba.name;
+      desc = ba.desc || '';
+      const sc = detectScalingBadge(desc);
+      pills = [
+        `<span class="pill crimson">${esc(refA)}</span>`,
+        `<span class="pill ${unlocked ? 'green' : 'gold'}">${unlocked ? `Desbloqueada (Nív. ${ba.minLv}) ✓` : `Ref. Nível ${ba.minLv}`}</span>`,
+        sc ? `<span class="pill ${sc.cls}">${esc(sc.label)}</span>` : ''
+      ].filter(Boolean);
+      meta = [
+        metaCell('Nível da Especialização', `${spLv}`),
+        metaCell('Nível de Personagem', `${calc.level}`)
+      ];
+    }
+  } else if (kind === 'combatStyle') {
+    const cs = COMBAT_STYLES_DEF[refA];
+    if (cs) {
+      const sc = calc.level >= 16 ? 4 : calc.level >= 12 ? 3 : calc.level >= 8 ? 2 : calc.level >= 4 ? 1 : 0;
+      title = cs.name;
+      desc = cs.desc;
+      pills = [
+        '<span class="pill cyan">Estilo de Combate</span>',
+        '<span class="pill green">Escala: Nível de Personagem</span>'
+      ];
+      meta = [
+        metaCell('Nível do Personagem', `${calc.level}`),
+        metaCell('Escalamento Atual', cs.badge ? cs.badge(sc) : '-')
+      ];
+    }
+  } else if (kind === 'fundamento') {
+    const f = FUNDAMENTOS_DEF[refA];
+    if (f) {
+      const isOn = (c?.originChoices?.fundamentos || []).includes(f.name);
+      title = f.name;
+      desc = f.desc;
+      pills = [
+        '<span class="pill cyan">Fundamento de Feitiçaria</span>',
+        `<span class="pill gold">${esc(f.cost)}</span>`,
+        isOn ? '<span class="pill green">Ativo na Ficha</span>' : '<span class="pill">Não Selecionado</span>'
+      ];
+      actions = [`<button class="small ${isOn ? 'danger' : 'primary'}" onclick="toggleFundamento('${esc(f.name)}'); openDetailModal('fundamento', ${refA})">${isOn ? 'Desativar' : 'Ativar'}</button>`];
+    }
+  } else if (kind === 'techSkill' && c && c.technique.skills[refA]) {
+    const sk = c.technique.skills[refA];
+    const dInfo = computeTechSkillDamage(sk, c, calc);
+    const effCost = Math.max(0, (sk.costOverride !== null && sk.costOverride !== undefined ? sk.costOverride : TECH_COST_BY_LV[sk.level || 0]) - (sk.isMarca ? 1 : 0));
+    title = sk.name;
+    desc = sk.desc || '';
+    const sc = detectScalingBadge(desc);
+    pills = [
+      `<span class="pill cyan">Nível ${sk.level ?? 0}</span>`,
+      `<span class="pill">${esc(sk.type || 'Dano')}</span>`,
+      sk.isMarca ? '<span class="pill gold">Marca Registrada</span>' : '',
+      dInfo.isManual ? '<span class="pill gold">Dano Manual</span>' : '',
+      sc ? `<span class="pill ${sc.cls}">${esc(sc.label)}</span>` : ''
+    ].filter(Boolean);
+    meta = [
+      metaCell('Custo PE', `${effCost} PE`),
+      metaCell('Ação', sk.action || 'Comum'),
+      metaCell('Alcance', sk.range || '-'),
+      metaCell('Área', sk.area || '-')
+    ];
+    if (dInfo.dmgFormula) {
+      meta.push(metaCell('Dano / Cura Efetivo', dInfo.dmgFormula));
+      if (dInfo.autoDmgFormula && dInfo.isManual) meta.push(metaCell('Auto (sem override)', dInfo.autoDmgFormula));
+    }
+    if (dInfo.breakdown?.length) {
+      addSection('Composição do Dano / Bônus', `<div class="muted">${esc(dInfo.breakdown.join(' • '))}</div>`);
+    }
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('techSkill', sk, c.spec)));
+    actions = [
+      `<button class="small gold" onclick="useTechSkill(${refA}, ${effCost})">Usar (-${effCost} PE)</button>`,
+      dInfo.dmgFormula ? `<button class="small primary" onclick="rollTechSkillDmg(${refA})">🎲 Dano/Cura</button>` : '',
+      `<button class="small" onclick="closeDetailModal(); openUniversalEditor('techSkill', ${refA})">Editar</button>`
+    ].filter(Boolean);
+  } else if (kind === 'aptitude' && c && c.aptitudes[refA]) {
+    const a = c.aptitudes[refA];
+    const cat = (window.CATALOG?.aptitudes || []).find(x => x.name === a.name);
+    title = a.name;
+    desc = a.desc || cat?.desc || '';
+    pills = [
+      `<span class="pill cyan">${esc(a.category || cat?.category || 'Aptidão')}</span>`,
+      a.active === false ? '<span class="pill">Inativa</span>' : '<span class="pill green">Ativa</span>'
+    ];
+    if (cat?.prereq) meta.push(metaCell('Pré-requisito (Ref.)', cat.prereq));
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('aptitude', a, c.spec)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('aptitude', ${refA})">Editar</button>`];
+  } else if (kind === 'item' && c && c.inventory[refA]) {
+    const it = c.inventory[refA];
+    const cat = (window.CATALOG?.specialItems || []).find(x => x.name === it.name);
+    title = it.name;
+    desc = it.desc || cat?.desc || '';
+    pills = [
+      `<span class="pill">${esc(it.cat || cat?.cat || 'Item')}</span>`,
+      it.equipped ? '<span class="pill green">Equipado</span>' : '<span class="pill">Mochila</span>'
+    ];
+    meta = [
+      metaCell('Quantidade', `${it.qty || 1}`),
+      metaCell('Espaços', `${it.spaces ?? 1}`),
+      metaCell('Custo', `${it.cost ?? 1}`)
+    ];
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('item', it, c.spec)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('item', ${refA})">Editar</button>`];
+  } else if (kind === 'kit' && c) {
+    const rawK = (c.kits || [])[refA];
+    const kObj = typeof rawK === 'string' ? { name: rawK, active: true } : rawK;
+    const kc = (calc.kitsComputed || []).find(x => x.idx === refA);
+    if (kObj) {
+      title = kObj.name;
+      desc = kc?.desc || kObj.desc || '';
+      pills = [
+        `<span class="pill cyan">${esc(kc?.skill || kObj.skill || 'Ofício')}</span>`,
+        kObj.isCustom ? '<span class="pill gold">Criado</span>' : '<span class="pill">Livro Básico</span>',
+        kObj.active === false ? '<span class="pill">Inativo</span>' : '<span class="pill green">Ativo (Maestria Auto)</span>'
+      ];
+      if (kc) {
+        meta = [
+          metaCell('Bônus de Rolagem', fmtSign(kc.rollBonus)),
+          metaCell('Limite Ref. (Nív.)', `Até Custo ${kc.maxCraftCost}`),
+          metaCell('Tipo de Criação', kc.craftType || 'Geral')
+        ];
+        if (kc.craftCds?.length) {
+          addSection('CDs de Criação (Interlúdio)', `<div class="muted">${kc.craftCds.map((cd, ci) => `<b>Custo ${ci + 1}:</b> CD ${cd}`).join(' • ')}</div>`);
+        }
+        addSection('Fontes do Bônus', `<div class="muted">${esc((kc.sources || []).join(' • '))}</div>`);
+      }
+      addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('kit', kObj, c.spec)));
+      actions = [
+        kc ? `<button class="small cyan" onclick="rollKitCheck(${refA})">🎲 Rolar ${esc(kc.skill)}</button>` : '',
+        kObj.isCustom ? `<button class="small" onclick="closeDetailModal(); openUniversalEditor('kit', ${refA})">Editar</button>` : ''
+      ].filter(Boolean);
+    }
+  } else if (kind === 'uniformProp') {
+    const p = UNIFORM_PROPS[refA];
+    if (p) {
+      const on = (c?.uniform?.props || []).includes(p.name);
+      title = `Uniforme: ${p.name}`;
+      desc = p.desc;
+      pills = [
+        '<span class="pill cyan">Propriedade de Uniforme</span>',
+        on ? '<span class="pill green">Ativa no Uniforme</span>' : '<span class="pill">Não Aplicada</span>'
+      ];
+      actions = [`<button class="small ${on ? 'danger' : 'primary'}" onclick="toggleUniformPropIdx(${refA}); openDetailModal('uniformProp', ${refA})">${on ? 'Remover' : 'Ativar'}</button>`];
+    }
+  } else if (kind === 'shieldProp') {
+    const p = SHIELD_PROPS[refA];
+    if (p) {
+      const on = (c?.shield?.props || []).includes(p.name);
+      title = `Escudo: ${p.name}`;
+      desc = p.desc;
+      pills = [
+        '<span class="pill cyan">Propriedade de Escudo</span>',
+        on ? '<span class="pill green">Ativa no Escudo</span>' : '<span class="pill">Não Aplicada</span>'
+      ];
+      actions = [`<button class="small ${on ? 'danger' : 'primary'}" onclick="toggleShieldPropIdx(${refA}); openDetailModal('shieldProp', ${refA})">${on ? 'Remover' : 'Ativar'}</button>`];
+    }
+  } else if (kind === 'anatomy' && c && c.originChoices.anatomies[refA]) {
+    const an = c.originChoices.anatomies[refA];
+    title = an.name;
+    desc = an.desc || '';
+    pills = ['<span class="pill cyan">Anatomia</span>', an.active === false ? '<span class="pill">Inativa</span>' : '<span class="pill green">Ativa</span>'];
+    if (an.choice) meta.push(metaCell('Escolha', an.choice));
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('anatomy', an, c.spec)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('anatomy', ${refA})">Editar</button>`];
+  } else if (kind === 'dadiva' && c && c.originChoices.dadivas[refA]) {
+    const dv = c.originChoices.dadivas[refA];
+    title = dv.name;
+    desc = dv.desc || '';
+    pills = ['<span class="pill gold">Dádiva do Céu</span>', dv.active === false ? '<span class="pill">Inativa</span>' : '<span class="pill green">Ativa</span>'];
+    addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('dadiva', dv, c.spec)));
+    actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('dadiva', ${refA})">Editar</button>`];
+  } else if (kind === 'shikiAction' && c && c.shikigamis[refA]) {
+    const sh = c.shikigamis[refA];
+    const act = sh.actionsList?.[refB];
+    if (act) {
+      const sc = computeShikigami(sh, calc);
+      const ac = sc.actionsComputed?.[refB];
+      title = `${act.name} — ${sh.name}`;
+      desc = act.desc || '';
+      pills = [
+        `<span class="pill cyan">${esc(sh.grade || '4º Grau')}</span>`,
+        `<span class="pill">${esc(act.actionType || 'Complexa')}</span>`,
+        act.active === false ? '<span class="pill">Inativa</span>' : '<span class="pill green">Ativa</span>'
+      ];
+      meta = [
+        metaCell('Alcance', act.range || '-'),
+        metaCell('Tipo Dano', act.dmgType || '-'),
+        metaCell('Acerto', ac?.hitBonus !== null && ac?.hitBonus !== undefined ? `1d20${fmtSign(ac.hitBonus)}` : 'N/A (TR)'),
+        metaCell('Dano / Cura', ac?.dmgFormula || act.dmg || '-')
+      ];
+      if (ac?.breakdown?.length) {
+        addSection('Composição do Cálculo', `<div class="muted">${esc(ac.breakdown.join(' • '))}</div>`);
+      }
+      addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('shikiAction', act, c.spec, sh.grade)));
+      actions = [
+        (ac?.hitBonus !== null && ac?.hitBonus !== undefined) ? `<button class="small cyan" onclick="rollShikiActionHit(${refA}, ${refB})">🎲 Acerto</button>` : '',
+        ac?.dmgFormula ? `<button class="small primary" onclick="rollShikiActionDmg(${refA}, ${refB})">🎲 Dano</button>` : '',
+        `<button class="small" onclick="closeDetailModal(); openUniversalEditor('shikiAction', ${refB}, { shikiIdx: ${refA} })">Editar</button>`
+      ].filter(Boolean);
+    }
+  } else if (kind === 'shikiFeature' && c && c.shikigamis[refA]) {
+    const sh = c.shikigamis[refA];
+    const feat = sh.featuresList?.[refB];
+    if (feat) {
+      title = `${feat.name} — ${sh.name}`;
+      desc = feat.desc || '';
+      pills = [
+        `<span class="pill cyan">${esc(sh.grade || '4º Grau')}</span>`,
+        '<span class="pill">Característica de Invocação</span>',
+        feat.active === false ? '<span class="pill">Inativa</span>' : '<span class="pill green">Ativa</span>'
+      ];
+      addSection('Aprimoramentos Automáticos', renderEffectBadges(resolveItemEffects('shikiFeature', feat, c.spec, sh.grade)));
+      actions = [`<button class="small" onclick="closeDetailModal(); openUniversalEditor('shikiFeature', ${refB}, { shikiIdx: ${refA} })">Editar</button>`];
+    }
+  } else if (kind === 'voto' && c && c.votos[refA]) {
+    const v = c.votos[refA];
+    title = v.name || 'Voto de Restrição';
+    pills = [
+      `<span class="pill">${esc(v.type || 'Voto Próprio')}</span>`,
+      `<span class="pill ${v.status === 'Ativo' ? 'gold' : v.status === 'Quebrado' ? 'red' : ''}">${esc(v.status || 'Ativo')}</span>`
+    ];
+    meta = [metaCell('Partes Envolvidas', v.parties || 'Consigo mesmo')];
+    desc = v.benefit || '';
+    addSection('Condição / Restrição', `<div class="muted">${esc(v.condition || 'Não especificada.')}</div>`);
+    addSection('Penalidade por Quebra', `<div class="muted">${esc(v.penalty || 'Não especificada.')}</div>`);
+    const vEffs = (v.effects || []).filter(e => e.type && e.type !== 'none');
+    addSection('Modificadores Automáticos', vEffs.length ? renderEffectBadges(vEffs.map(e => ({ ...e, type: ['ca', 'rd', 'pvMax', 'peMax', 'vigorBonus', 'movimento', 'iniciativa', 'atencao', 'cdBonus'].includes(e.type) ? 'derived' : e.type, target: ['ca', 'rd', 'pvMax', 'peMax', 'vigorBonus', 'movimento', 'iniciativa', 'atencao', 'cdBonus'].includes(e.type) ? e.type : e.target }))) : '<span class="small-text">Apenas registro narrativo.</span>');
+  } else if (kind === 'domain' && c && calc) {
+    const dm = calc.domain;
+    const t = c.technique || {};
+    title = dm.name || 'Expansão de Domínio';
+    desc = t.domainDesc || 'Regras gerais de Expansão de Domínio (LB pp. 211–213, 265–268 e 358).';
+    pills = [
+      `<span class="pill cyan">${esc(dm.type)}</span>`,
+      `<span class="pill gold">Apt. Domínio Nív. ${dm.domTier}</span>`,
+      dm.active ? `<span class="pill crimson">ATIVO • Rod. ${dm.round}/${dm.duration}</span>` : (dm.burnout > 0 ? `<span class="pill gold">Exaustão: ${dm.burnout}t</span>` : '<span class="pill">Inativo</span>')
+    ];
+    meta = [
+      metaCell('Custo PE', `${dm.peCost} PE (base ${dm.basePeCost})`),
+      metaCell('Duração Padrão', `${dm.duration} rodada(s)`),
+      metaCell('Área', dm.areaText),
+      metaCell('Barreira PV', dm.hasBarrier ? `Ext ${dm.barrierExtPV} / Int ${dm.barrierIntPV}${dm.barrierRD ? ` (RD ${dm.barrierRD})` : ''}` : 'Sem Barreira'),
+      metaCell('Confronto', `1d20${fmtSign(dm.clashBonus)}${dm.treinoClashAdv ? ' (Vant.)' : ''}`),
+      metaCell('Exaustão', `${dm.burnoutTurns} turno(s)`)
+    ];
+    const activeFlags = [];
+    if (t.domainAmpDmg) activeFlags.push(`+Dano Téc. (+${dm.tables.ampDmg.dice}d +${dm.tables.ampDmg.flat})`);
+    if (t.domainAmpCD) activeFlags.push(`+CD (+${dm.tables.ampCD})`);
+    if (t.domainAmpIgnoreRD) activeFlags.push(`Ignora RD (${dm.tables.ampIgnoreRD})`);
+    if (t.domainEnvDmg) activeFlags.push(`Ambiental Dano (${dm.tables.envDmg})`);
+    if (t.domainEnvSlow) activeFlags.push(`Lentidão (-${dm.tables.envSlow}m)`);
+    if (t.domainEnvCond) activeFlags.push(`Condições (${dm.tables.envCond})`);
+    addSection('Efeitos de Amplificação & Ambientais Marcados', activeFlags.length ? activeFlags.map(f => `<span class="pill crimson" style="margin:2px;">${esc(f)}</span>`).join(' ') : '<span class="small-text">Nenhum efeito marcado.</span>');
+    addSection('Efeitos Extras Personalizados', renderEffectBadges(t.domainEffects || []));
+    addSection('Composição do Confronto', `<div class="muted">Apt. Domínio (${dm.aptDom}) + Apt. Expansão (${dm.domainExpAptCount}) + Treino (${dm.treinoClash})</div>`);
+    actions = [
+      dm.active
+        ? `<button class="small danger" onclick="deactivateDomain(); closeDetailModal()">Encerrar Domínio</button>`
+        : `<button class="small primary" onclick="activateDomain(); closeDetailModal()">⚡ Expandir (-${dm.peCost} PE)</button>`,
+      `<button class="small cyan" onclick="rollDomainClash()">🎲 Confronto</button>`,
+      `<button class="small" onclick="closeDetailModal(); openDomainEffectsEditor()">Efeitos Extras</button>`
+    ];
+  } else if (kind === 'catalog') {
+    const it = (window.CATALOG?.[refA] || [])[refB];
+    if (it) {
+      title = it.name;
+      desc = it.desc || it.basicDesc || '';
+      pills = [
+        it.category || it.cat || it.source || it.actionType ? `<span class="pill">${esc(it.category || it.cat || it.source || it.actionType)}</span>` : '',
+        it.level !== undefined ? `<span class="pill cyan">Nível ${it.level}</span>` : '',
+        it.grade ? `<span class="pill gold">${esc(it.grade)}</span>` : '',
+        it.prereq ? `<span class="pill gold">Req: ${esc(it.prereq)}</span>` : ''
+      ].filter(Boolean);
+      if (it.dmg) meta.push(metaCell('Dano', it.dmg));
+      if (it.crit) meta.push(metaCell('Crítico', `${it.crit}`));
+      if (it.cost !== undefined && it.cost !== null) meta.push(metaCell('Custo', `${it.cost}`));
+      if (it.oficio || it.skill) meta.push(metaCell('Ofício / Perícia', it.oficio || it.skill));
+      if (it.domainName) meta.push(metaCell('Expansão de Domínio', `${it.domainName} (${it.domainType || 'Completa'})`));
+      if (it.props) {
+        const dec = decodeWeaponPropCodes(it.props);
+        addSection('Propriedades', dec.map(d => `<div style="margin-bottom:4px;"><b>${esc(d.code)} (${esc(d.name)}):</b> <span class="muted">${esc(d.desc)}</span></div>`).join(''));
+      }
+      if (it.craftCds?.length) {
+        addSection('CDs de Criação (Interlúdio)', `<div class="muted">${it.craftCds.map((cd, ci) => `<b>C${ci + 1}:</b> CD ${cd}`).join(' • ')}</div>`);
+      }
+      if (it.attrs) {
+        addSection('Atributos da Invocação', `<div class="muted">FOR ${it.attrs.for} • DES ${it.attrs.des} • CON ${it.attrs.con} • INT ${it.attrs.int} • SAB ${it.attrs.sab} • CAR ${it.attrs.car}</div>`);
+      }
+      if (it.skills?.length) {
+        addSection(`Habilidades Incluídas (${it.skills.length})`, it.skills.map(s => `<div style="margin-bottom:3px;"><span class="pill cyan">Nív ${s.level ?? 0}</span> <b>${esc(s.name)}</b></div>`).join(''));
+      }
+      if (it.domainDesc) {
+        addSection(`Domínio: ${it.domainName || 'Expansão'}`, `<div class="muted">${esc(it.domainDesc)}</div>`);
+      }
+      if (it.actionsList?.length) {
+        addSection('Ações', it.actionsList.map(a => `<div style="margin-bottom:4px;"><b>${esc(a.name)}</b> (${esc(a.actionType || 'Complexa')}${a.dmg ? ` • ${esc(a.dmg)}` : ''}): <span class="muted">${esc(a.desc || '')}</span></div>`).join(''));
+      }
+      if (it.featuresList?.length) {
+        addSection('Características', it.featuresList.map(f => `<div style="margin-bottom:4px;"><b>${esc(f.name)}:</b> <span class="muted">${esc(f.desc || '')}</span></div>`).join(''));
+      }
+    }
+  }
+
+  const bodyEl = document.getElementById('detailModal');
+  const bd = document.getElementById('detailModalBackdrop');
+  if (!bodyEl || !bd) return;
+  bodyEl.innerHTML = `
+    <div class="detail-modal-head">
+      <div style="min-width:0;">
+        <h3>${esc(title)}</h3>
+        ${pills.length ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">${pills.join('')}</div>` : ''}
+      </div>
+      <button class="small" onclick="closeDetailModal()" aria-label="Fechar detalhes">✕</button>
+    </div>
+    <div class="detail-modal-body">
+      ${meta.length ? `<div class="detail-meta-grid">${meta.join('')}</div>` : ''}
+      ${desc ? `<div style="white-space:pre-line; color:var(--text);">${esc(desc)}</div>` : '<div class="muted">Sem descrição adicional cadastrada.</div>'}
+      ${sections.join('')}
+    </div>
+    <div class="detail-modal-foot">
+      ${actions.join('')}
+      <button class="small" onclick="closeDetailModal()">Fechar</button>
+    </div>
+  `;
+  bd.classList.add('open');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDetailModal();
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    loadCharacters();
+    renderApp();
+  } catch (err) {
+    console.error('Erro ao inicializar ficha:', err);
+    try {
+      viewMode = 'home';
+      renderHomeView();
+      syncViewVisibility();
+      showNoticeToast('Erro ao carregar ficha salva', 'Mostrando a tela inicial. Você ainda pode criar ou importar uma ficha JSON.', 'error');
+    } catch {}
+  }
+});

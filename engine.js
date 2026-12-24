@@ -1,0 +1,3004 @@
+// Motor de Regras 100% Automático — Feiticeiros & Maldições (Livro Básico v2.0)
+
+const ATTRS = [
+  { key: 'for', name: 'Força', short: 'FOR' },
+  { key: 'des', name: 'Destreza', short: 'DES' },
+  { key: 'con', name: 'Constituição', short: 'CON' },
+  { key: 'int', name: 'Inteligência', short: 'INT' },
+  { key: 'sab', name: 'Sabedoria', short: 'SAB' },
+  { key: 'car', name: 'Carisma', short: 'CAR' }
+];
+
+const SKILLS_DEF = [
+  { name: 'Atletismo', attr: 'for', col: 1 },
+  { name: 'Luta', attr: 'des', col: 1, noEspec: true },
+  { name: 'Acrobacia', attr: 'des', col: 1 },
+  { name: 'Furtividade', attr: 'des', col: 1 },
+  { name: 'Pontaria', attr: 'des', col: 1, noEspec: true },
+  { name: 'Prestidigitação', attr: 'des', col: 1 },
+  { name: 'Reflexos', attr: 'des', col: 1, isTR: true },
+  { name: 'Fortitude', attr: 'con', col: 1, isTR: true },
+  { name: 'Integridade', attr: 'con', col: 1 },
+  { name: 'Intuição', attr: 'sab', col: 1 },
+  { name: 'Medicina', attr: 'sab', col: 1 },
+  { name: 'Percepção', attr: 'sab', col: 1 },
+  { name: 'Ocultismo', attr: 'sab', col: 1 },
+  { name: 'Vontade', attr: 'sab', col: 1, isTR: true },
+  { name: 'Astúcia', attr: 'int', col: 2, isTR: true },
+  { name: 'Feitiçaria', attr: 'int', col: 2 },
+  { name: 'Investigação', attr: 'int', col: 2 },
+  { name: 'História', attr: 'int', col: 2 },
+  { name: 'Ofício (Maldições)', attr: 'int', col: 2 },
+  { name: 'Ofício (Ferreiro)', attr: 'int', col: 2, editableName: true, slotKey: 'oficio2' },
+  { name: 'Ofício (Canalizador)', attr: 'int', col: 2, editableName: true, slotKey: 'oficio3' },
+  { name: 'Ofício (Livre)', attr: 'int', col: 2, editableName: true, slotKey: 'oficio4' },
+  { name: 'Religião', attr: 'int', col: 2 },
+  { name: 'Tecnologia', attr: 'int', col: 2 },
+  { name: 'Persuasão', attr: 'car', col: 2 },
+  { name: 'Enganação', attr: 'car', col: 2 },
+  { name: 'Intimidação', attr: 'car', col: 2 },
+  { name: 'Performance', attr: 'car', col: 2 }
+];
+
+const XP_TABLE = [
+  0, 1000, 3000, 6000, 10000, 15000, 21000, 28000, 36000, 45000,
+  55000, 66000, 78000, 91000, 105000, 120000, 136000, 153000, 171000, 190000
+];
+
+const SPECS = {
+  'Lutador': {
+    pvBase: 12, pvLv: 6, hitDie: 'd10', peLv: 4, isVigor: false, addTechAttrToPE: false,
+    cdAttrs: ['for', 'des'],
+    fixedSkills: ['Fortitude', 'Luta', 'Reflexos'],
+    skillChoicesHint: 'Atletismo ou Acrobacia + 2 quaisquer',
+    equipMaestrias: 'Armas Marciais e Escudo Leve. 1 Kit de ferramentas.',
+    maxTechFormula: 'halfOrAttrMaestria',
+    multiclassReq: { attrs: ['des', 'con'], min: 16, text: 'Destreza ou Constituição 16' },
+    baseAbilities: [
+      { minLv: 1, name: 'Mestre da Luta', desc: 'Ação bônus para ataque desarmado ao atacar com desarmado/marcial. Dano desarmado: 1d6 (1d8 nív 5, 1d10 nív 9, 2d6 nív 13, 2d8 nív 17). Usa FOR ou DES.' },
+      { minLv: 1, name: 'Empolgação', desc: 'Inicia combate no Nível 1 de Empolgação (sobe ao acertar ataques até Nível 5; Dados: 1d4, 1d6, 2d4, 2d6). Aprende 2 manobras (+1 nos nív 6, 12, 18).' },
+      { minLv: 2, name: 'Reflexo Evasivo', desc: 'RD a todo dano (exceto alma) igual a metade do seu nível de Lutador.' },
+      { minLv: 5, name: 'Gosto pela Luta', desc: '+1 em Fortitude, Luta e rolagens de dano (+2 nív 9, +3 nív 13, +4 nív 17).' },
+      { minLv: 20, name: 'Lutador Superior', desc: '1 ataque desarmado adicional/rodada como ação livre. Inicia combate com Empolgação 2.' }
+    ]
+  },
+  'Especialista em Combate': {
+    pvBase: 12, pvLv: 6, hitDie: 'd10', peLv: 4, isVigor: false, addTechAttrToPE: false,
+    cdAttrs: ['for', 'des', 'sab'],
+    fixedSkills: ['Luta', 'Pontaria', 'Fortitude'],
+    skillChoicesHint: 'Atletismo ou Acrobacia + 3 quaisquer',
+    equipMaestrias: 'Todas as armas e escudos. 2 Kits de ferramentas.',
+    maxTechFormula: 'halfOrAttrMaestria',
+    multiclassReq: { attrs: ['for', 'des'], min: 16, text: 'Força ou Destreza 16' },
+    baseAbilities: [
+      { minLv: 1, name: 'Repertório do Especialista', desc: 'Estilo de combate no nív 1 (+1 no nív 6 e nív 12). Escala nos níveis 4, 8, 12 e 16.' },
+      { minLv: 1, name: 'Arte do Combate', desc: 'Pontos de Preparo = Nível de Esp. Combate + Maestria. Permite Arremesso Ágil, Distração Letal, Execução Silenciosa, Golpe Descendente e Investida Imediata.' },
+      { minLv: 4, name: 'Golpe Especial', desc: 'Monta ataques especiais com propriedades personalizadas pagando PE (mínimo 1 PE).' },
+      { minLv: 6, name: 'Renovação pelo Sangue', desc: 'Recupera 1 PE ao acertar crítico ou reduzir inimigo a 0 PV.' },
+      { minLv: 20, name: 'Autossuficiente', desc: '3 PE temporários por Golpe Especial (6 uma vez/cena) +1 dado de dano adicional em todos ataques.' }
+    ]
+  },
+  'Especialista em Técnica': {
+    pvBase: 10, pvLv: 5, hitDie: 'd8', peLv: 6, isVigor: false, addTechAttrToPE: true,
+    cdAttrs: ['int', 'sab'],
+    fixedSkills: ['Astúcia', 'Feitiçaria', 'Ocultismo', 'Vontade'],
+    skillChoicesHint: '3 quaisquer',
+    equipMaestrias: 'Armas simples e armas a distância. 2 Kits de ferramentas.',
+    maxTechFormula: 'intSabPlusLevel',
+    multiclassReq: { attrs: ['int', 'sab'], min: 16, text: 'Inteligência ou Sabedoria 16' },
+    baseAbilities: [
+      { minLv: 1, name: 'Domínio dos Fundamentos', desc: 'Aprende 2 Mudanças de Fundamento (+1 nos níveis 6, 12, 18) para modificar alcance, alvos, CD, acerto ou velocidade das habilidades.' },
+      { minLv: 1, name: 'Conjuração Aprimorada', desc: 'Soma bônus de dano em habilidades de técnica (Nív 1–2: Mod; Nív 3: 2×Mod; Nív 4: 2×Mod+Nív; Nív 5: 2×Mod+2×Nív).' },
+      { minLv: 4, name: 'Adiantar a Evolução', desc: 'Desbloqueia habilidades Nível 2 no 4º, Nível 3 no 7º, Nível 4 no 11º e Nível 5 no 15º nível.' },
+      { minLv: 10, name: 'Foco Amaldiçoado', desc: 'Escolha entre Destruição (+1/dado e +Maestria dano), Economia (-1 custo e +Maestria PE máx) ou Refino (+1 hab/aptidão e +Maestria em todas CDs).' },
+      { minLv: 20, name: 'O Honrado', desc: 'Custo de habilidades de técnica Nív 1–3 reduzido pela metade; +5 na CD e +5 em rolagens de ataque de técnica e aptidões amaldiçoadas.' }
+    ]
+  },
+  'Controlador': {
+    pvBase: 10, pvLv: 5, hitDie: 'd8', peLv: 5, isVigor: false, addTechAttrToPE: true,
+    cdAttrs: ['car', 'sab'],
+    fixedSkills: ['Astúcia', 'Persuasão', 'Percepção', 'Vontade'],
+    skillChoicesHint: '2 quaisquer',
+    equipMaestrias: 'Armas Simples e Escudo Leve. 1 Kit de ferramentas.',
+    maxTechFormula: 'sabCarPlusHalfLevel',
+    multiclassReq: { attrs: ['car', 'sab'], min: 16, text: 'Carisma ou Sabedoria 16' },
+    baseAbilities: [
+      { minLv: 1, name: 'Treinamento em Controle', desc: 'Inicia com 2 invocações e mantém 2 ativas (+1 nos nív 6, 12, 18). Máximo = Maestria + Mod(SAB/CAR). Ganha nova invocação nos nív 3, 6, 9, 10, 12, 15, 18.' },
+      { minLv: 4, name: 'Reserva para Invocação', desc: 'Reserva dedicada de PE para invocar/ativar suas invocações.' },
+      { minLv: 8, name: 'Companhia Libertadora', desc: 'Com invocação a até 9m, ignora terreno difícil e não provoca ataques de oportunidade ao atravessar espaço de inimigos.' },
+      { minLv: 10, name: 'Apogeu', desc: 'Escolha entre Controle Concentrado, Controle Disperso ou Controle Sintonizado.' },
+      { minLv: 20, name: 'Ápice do Controle', desc: '+3 máximo de ações/características para invocações; invoca/ativa como ação livre; invocações inimigas têm desvantagem ofensiva contra você.' }
+    ]
+  },
+  'Suporte': {
+    pvBase: 10, pvLv: 5, hitDie: 'd8', peLv: 5, isVigor: false, addTechAttrToPE: true,
+    cdAttrs: ['car', 'sab'],
+    fixedSkills: ['Astúcia', 'Medicina', 'Prestidigitação', 'Vontade'],
+    skillChoicesHint: '3 quaisquer',
+    equipMaestrias: 'Armas Simples e Escudos. 2 Kits de ferramentas.',
+    maxTechFormula: 'sabCarPlusHalfLevel',
+    multiclassReq: { attrs: ['car', 'sab'], min: 16, text: 'Carisma ou Sabedoria 16' },
+    baseAbilities: [
+      { minLv: 1, name: 'Suporte em Combate', desc: 'Apoiar como ação bônus. Cura com toque como ação bônus (2d6+Mod; 2d12 nív 4; 3d12 nív 8; 6d8 nív 12; 6d10 nív 16). Recebe Energia Reversa no nív 2.' },
+      { minLv: 3, name: 'Presença Inspiradora', desc: '2 PE para inspirar aliados em 9m (+1 em perícias; aumenta nos nív 5, 9, 13, 17).' },
+      { minLv: 5, name: 'Versatilidade', desc: 'Gasta 1 PE para somar Maestria em perícia não treinada.' },
+      { minLv: 10, name: 'Medicina Infalível', desc: 'Maximiza dados de cura (⌊Nív/2⌋ + Maestria usos/descanso) e soma Maestria em toda cura.' },
+      { minLv: 20, name: 'Mestre Curandeiro', desc: 'Dobra usos de Suporte em Combate e soma dobro do modificador na cura.' }
+    ]
+  },
+  'Restringido': {
+    pvBase: 16, pvLv: 7, hitDie: 'd12', peLv: 4, isVigor: true, addTechAttrToPE: false,
+    cdAttrs: ['for', 'des', 'con', 'int', 'sab', 'car'],
+    fixedSkills: ['Fortitude', 'Luta', 'Pontaria', 'Reflexos'],
+    skillChoicesHint: '4 quaisquer (exceto Feitiçaria)',
+    equipMaestrias: 'Todas as armas e escudos. 1 Kit de ferramentas.',
+    maxTechFormula: 'none',
+    multiclassReq: { restricted: true, text: 'Restringidos normalmente não fazem Multiclasse (p. 53) — livre p/ personalizar' },
+    baseAbilities: [
+      { minLv: 1, name: 'Restrito pelos Céus', desc: 'Soma FOR ou CON na CA (limitado ao nível). Começa com Ferramenta Amaldiçoada 4º grau + óculos/lente. Pontos de Vigor = 4 × Nível. Estilo Marcial.' },
+      { minLv: 2, name: 'Ataque Furtivo', desc: '1d8 dano extra (2d8 nív 3, 3d8 nív 6, 4d8 nív 9, 5d8 nív 12, 6d8 nív 15) em ataques surpresa ou com aliado adjacente.' },
+      { minLv: 3, name: 'Esquiva Sobre-humana', desc: '+1 CA e Reflexos (+2 nív 9, +3 nív 16). No nív 10, Especialista em Reflexos.' },
+      { minLv: 4, name: 'Dádivas do Céu', desc: 'Recebe uma Dádiva do Céu nos níveis 4, 8, 12, 16 e 20.' },
+      { minLv: 10, name: 'Restrição Definitiva', desc: 'Energia zero absoluto: vantagem em Furtividade contra usuários de energia.' },
+      { minLv: 20, name: 'Libertação do Destino', desc: 'Resistência a dano físico + 1 tipo, +5 acerto e +⌊Nív/2⌋ no dano.' }
+    ]
+  }
+};
+
+const COMBAT_STYLES_DEF = [
+  { name: 'Estilo Defensivo', desc: '+2 CA (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${2 + sc} CA` },
+  { name: 'Estilo do Arremessador', desc: 'Saque livre + +2 dano arremesso (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${2 + sc} dano arremesso` },
+  { name: 'Estilo do Duelista', desc: '1 arma de 1M e outra mão livre: +2 acerto e dano (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${2 + sc} acerto/dano (1M)` },
+  { name: 'Estilo do Interceptador', desc: 'Reação reduz dano em aliado por 1d10+Mod (+1 dado nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `${1 + sc}d10+Mod red.` },
+  { name: 'Estilo do Protetor', desc: 'Reação impõe desvantagem contra aliado a 1,5m ou dá vantagem em TR.', badge: () => `Reação protetora` },
+  { name: 'Estilo Distante', desc: '+2 acerto e dano com armas a distância (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${2 + sc} acerto/dano dist.` },
+  { name: 'Estilo Duplo', desc: 'Soma atributo na 2ª arma + +1 CA (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${1 + sc} CA (2 armas)` },
+  { name: 'Estilo Massivo', desc: 'Rerola 1 ou 2 nos dados 2M/Pesada + +1 dano (+1 nos níveis 4, 8, 12 e 16 de personagem).', badge: (sc) => `+${1 + sc} dano (2M/Pesada)` }
+];
+
+const FUNDAMENTOS_DEF = [
+  { name: 'Técnica Cruel', cost: '1 PE', desc: 'Aumenta a CD da habilidade de técnica em +2 (ou impõe desvantagem no TR por custo maior).' },
+  { name: 'Técnica Cuidadosa', cost: '1 PE', desc: 'Protege aliados em área (quantidade igual ao mod de INT/SAB).' },
+  { name: 'Técnica Distante', cost: '2 PE', desc: 'Dobra o alcance de habilidade à distância ou estende alcance corpo-a-corpo.' },
+  { name: 'Técnica Duplicada', cost: '1/2/4/6/10 PE', desc: '1×/rodada, adiciona um 2º alvo à habilidade de alvo único (custo pelo nível 0–5).' },
+  { name: 'Técnica Potente', cost: '3 PE', desc: 'Rerola quantidade de dados de dano igual ao mod de INT/SAB.' },
+  { name: 'Técnica Precisa', cost: '1/2 PE', desc: '+2 (1 PE) ou vantagem/acerto maior (2 PE) no ataque de técnica.' },
+  { name: 'Técnica Rápida', cost: '1/3/5/8/12 PE', desc: '1×/rodada (Ref. Nív 6), transforma habilidade de ação comum em ação bônus.' }
+];
+
+const ORIGINS = {
+  'Inato': {
+    summary: '+2 em um atributo e +1 em outro. Talento Natural (1 talento no 1º nível + 1 bônus a partir do 4º). Marca Registrada (1 habilidade de técnica extra com custo -1 PE, sem contar no máximo).',
+    attrMode: 'pick2and1',
+    features: ['Bônus em Atributo (+2/+1)', 'Talento Natural', 'Marca Registrada (-1 PE em 1 hab.)']
+  },
+  'Herdado': {
+    summary: 'Recebe Bônus de Atributo, Maestrias e Herança do Clã escolhido (Gojo, Inumaki, Kamo ou Zenin).',
+    attrMode: 'clan',
+    features: ['Herança de Clã']
+  },
+  'Derivado': {
+    summary: '+2 em um atributo e +1 em outro. Energia Antinatural (1 Aptidão de Aura + ação bônus 1x/dia recupera 2×Maestria PE). Desenvolvimento Inesperado (a cada 4 níveis, +2 no limite natural de 1 atributo).',
+    attrMode: 'pick2and1',
+    features: ['Energia Antinatural', 'Desenvolvimento Inesperado']
+  },
+  'Restringido': {
+    summary: '+1 em FOR, DES e CON + 2 pontos para distribuir entre atributos físicos. Restrição Celeste (+3m movimento, sem PE/técnica, acesso à especialização Restringido).',
+    attrMode: 'restringido',
+    features: ['Restrição Celeste (+3m Movimento)']
+  },
+  'Feto Amaldiçoado Híbrido': {
+    summary: '+2 em um atributo e +1 em outro. Herança Maldita (cura por energia reversa pela metade; usa PE no lugar). Físico Amaldiçoado (1 Característica de Anatomia +1 a cada 5 níveis). Vigor Maldito.',
+    attrMode: 'pick2and1',
+    features: ['Herança Maldita', 'Físico Amaldiçoado', 'Vigor Maldito']
+  },
+  'Sem Técnica': {
+    summary: '4 pontos para distribuir (máx +3 no mesmo atributo). Estudos Dedicados (+2 maestrias). Empenho Implacável (bônus nos níveis 1, 3, 6, 10, 13, 15, 17, 19) + Novo Estilo da Sombra.',
+    attrMode: 'pick4',
+    features: ['Estudos Dedicados', 'Empenho Implacável', 'Novo Estilo da Sombra']
+  },
+  'Corpo Amaldiçoado Mutante': {
+    summary: '2 pontos para distribuir entre atributos. Forma de Vida Sintética (imune a veneno/envenenado). Mutação Abrupta (núcleos adicionais nos níveis 6, 12, 18).',
+    attrMode: 'pick2',
+    features: ['Forma de Vida Sintética', 'Mutação Abrupta']
+  }
+};
+
+const CLANS = {
+  'Clã Gojo': {
+    desc: '+2 INT ou SAB e +1 no outro. Maestria em 2 (ou Esp. em 1) entre Feitiçaria, Percepção, Intuição. Potencial Lendário (+1 PE nos níveis pares, +1 hab. técnica nos nív 1, 5, 10, 15, 20).',
+    attrPair: ['int', 'sab'],
+    skills: ['Feitiçaria', 'Percepção', 'Intuição'],
+    techniques: ['Seis Olhos', 'Ilimitado']
+  },
+  'Clã Inumaki': {
+    desc: '+2 INT ou CAR e +1 no outro. Maestria em 2 (ou Esp. em 1) entre Feitiçaria, Percepção, Intuição. Olhos de Cobra e Presas (comando bônus para aliado + vantagem em 1 perícia de CAR).',
+    attrPair: ['int', 'car'],
+    skills: ['Feitiçaria', 'Percepção', 'Intuição'],
+    techniques: ['Fala Amaldiçoada']
+  },
+  'Clã Kamo': {
+    desc: '+2 CON ou SAB e +1 no outro. Maestria em 2 (ou Esp. em 1) entre Atletismo, Integridade, Medicina. Valor do Sangue (+1 PV/nível; +2 PV/nível a partir do nív 10).',
+    attrPair: ['con', 'sab'],
+    skills: ['Atletismo', 'Integridade', 'Medicina'],
+    techniques: ['Manipulação Sanguínea']
+  },
+  'Clã Zenin': {
+    desc: '+2 em um atributo e +1 em outro. Maestria em 2 quaisquer (ou Esp. em 1). Foco no Poder (habilidade focada nos níveis 1, 5, 10, 15, 20).',
+    attrPair: null,
+    skills: null,
+    techniques: ['Dez Sombras', 'Projeção']
+  }
+};
+
+const UNIFORM_MODS = [
+  { id: 'comum', name: 'Uniforme Comum', ca: 0, penalty: 0, cost: 0, desc: 'Uniforme padrão de feiticeiro (CA 10 + DES).' },
+  { id: 'leve', name: 'Revestimento Leve', ca: 2, penalty: 0, cost: 1, desc: 'Reforço defensivo leve (+2 CA).' },
+  { id: 'medio', name: 'Revestimento Médio', ca: 4, penalty: -2, cost: 2, desc: 'Placas e camadas adicionais (+4 CA, -2 em perícias de DES exceto Luta/Pontaria).' },
+  { id: 'robusto', name: 'Revestimento Robusto', ca: 6, penalty: -4, cost: 3, desc: 'Blindagem pesada (+6 CA, -4 em perícias de DES exceto Luta/Pontaria).' },
+  { id: 'sob_medida', name: 'Sob Medida', ca: 1, penalty: 0, cost: 2, desc: '+1 CA e +2 em Acrobacia, Furtividade e Reflexos.' }
+];
+
+const SHIELDS = [
+  { id: 'nenhum', name: 'Sem Escudo', ca: 0, penalty: 0, cost: 0, dmg: '-', reqFor: 0, desc: 'Nenhum escudo equipado.' },
+  { id: 'leve', name: 'Escudo Leve (1d4)', ca: 1, penalty: 0, cost: 1, dmg: '1d4', reqFor: 0, desc: '+1 CA enquanto empunhado.' },
+  { id: 'pesado', name: 'Escudo Pesado (1d6)', ca: 2, penalty: -1, cost: 1, dmg: '1d6', reqFor: 0, desc: '+2 CA, penalidade -1.' },
+  { id: 'colossal', name: 'Escudo Colossal (1d10)', ca: 4, penalty: -2, cost: 3, dmg: '1d10', reqFor: 18, desc: '+4 CA, penalidade -2. Requer Força 18.' },
+  { id: 'pequeno', name: 'Escudo Pequeno (1d3)', ca: 1, penalty: 0, cost: 2, dmg: '1d3', reqFor: 0, desc: '+1 CA preso ao braço (mantém mão livre).' }
+];
+
+const UNIFORM_GRADES = [
+  { id: 'comum', name: 'Comum', ca: 0, penaltyReduce: 0, desc: 'Uniforme padrão sem grau de ferramenta amaldiçoada.' },
+  { id: 'g4_ca', name: '4º Grau (+2 CA)', ca: 2, penaltyReduce: 0, desc: 'Ferramenta Amaldiçoada 4º Grau: +2 CA (LB p. 173).' },
+  { id: 'g4_pen', name: '4º Grau (-1 Pen)', ca: 0, penaltyReduce: 1, desc: 'Ferramenta Amaldiçoada 4º Grau: reduz penalidade em 1 (LB p. 173).' },
+  { id: 'g3_ca', name: '3º Grau (+2 CA)', ca: 2, penaltyReduce: 0, desc: 'Ferramenta Amaldiçoada 3º Grau: +2 CA (base) + 1 propriedade (LB p. 173).' },
+  { id: 'g3_pen', name: '3º Grau (-1 Pen)', ca: 0, penaltyReduce: 1, desc: 'Ferramenta Amaldiçoada 3º Grau: -1 penalidade (base) + 1 propriedade (LB p. 173).' },
+  { id: 'g2_ca', name: '2º Grau (+2 CA)', ca: 2, penaltyReduce: 0, desc: 'Ferramenta Amaldiçoada 2º Grau: +2 CA (base) + 2 propriedades (LB p. 173).' },
+  { id: 'g1_ca', name: '1º Grau (+2 CA)', ca: 2, penaltyReduce: 0, desc: 'Ferramenta Amaldiçoada 1º Grau: +2 CA (base) + 3 propriedades (LB p. 173).' },
+  { id: 'especial', name: 'Grau Especial (+2 CA)', ca: 2, penaltyReduce: 0, desc: 'Ferramenta Amaldiçoada Grau Especial: +2 CA (base) + 3 propriedades + habilidade única (LB p. 173).' }
+];
+
+const UNIFORM_PROPS = [
+  { name: 'Ajustado', desc: 'Reduz a penalidade do uniforme em 1, caso possua (LB p. 177).' },
+  { name: 'Blindado', desc: '+2 na Classe de Armadura concedida pelo uniforme (LB p. 177).' },
+  { name: 'Revestido com Espinhos', desc: 'Atacante corpo-a-corpo recebe Xd6 + CON de dano perfurante (X = Bônus de Maestria) (LB p. 177).' },
+  { name: 'Distorcivo', desc: 'Cargas = Maestria/dia. 1×/turno, ação livre teleporta até 4,5m sem ataque de oportunidade (LB p. 177).' },
+  { name: 'Escaldante', desc: 'Inimigo agarrado sofre Xd8 de dano queimante no início de cada turno (X = Maestria) (LB p. 177).' },
+  { name: 'Estimulante', desc: 'Cargas = Maestria/dia. Reação concede vantagem em um TR de Fortitude ou Reflexos (LB p. 177).' },
+  { name: 'Furtivo', desc: 'Oculta o fluxo de energia e elimina barulho de passos. Concede vantagem em rolagens de Furtividade (LB p. 177).' },
+  { name: 'Marcial', desc: 'Projetado perfeitamente para artes marciais. Concede +2 em rolagens de Atletismo e Acrobacia (LB p. 177).' },
+  { name: 'Propulsor', desc: 'Ao imbuir o uniforme com energia amaldiçoada, o fluxo constante acelera o usuário. Aumenta o movimento em +3 metros (LB p. 177).' },
+  { name: 'Repulsor', desc: 'Cargas = Maestria/dia. Reação anula ataque corpo-a-corpo e empurra o atacante em 3m (LB p. 178).' },
+  { name: 'Resiliente', desc: 'Concede resistência a um tipo de dano à escolha, exceto dano na alma (LB p. 178).' },
+  { name: 'Ricochete', desc: 'Cargas = Maestria/dia. Reação cancela um ataque à distância (LB p. 178).' }
+];
+
+const SHIELD_PROPS = [
+  { name: 'Espinhoso', desc: 'Ataque com o escudo conta como 1 nível de dano acima (LB p. 176).' },
+  { name: 'Destruidor', desc: 'Ataque com o escudo conta como 2 níveis de dano acima. Requer Espinhoso (LB p. 176).' },
+  { name: 'Avassalador', desc: 'Ataque com o escudo conta como 3 níveis de dano acima. Requer Destruidor (LB p. 176).' },
+  { name: 'Isolante', desc: 'A RD do escudo passa a se aplicar também a 1 tipo de dano elemental (pode pegar várias vezes) (LB p. 176).' },
+  { name: 'Reforçado', desc: 'Recebe +3 de RD física adicional (LB p. 176).' }
+];
+
+const WEAPON_PROPS = [
+  { name: 'Adaptada', desc: 'Usa FOR, DES ou CON para ataque e dano (LB p. 174).' },
+  { name: 'Afiada', desc: 'Crítico inflige Sangramento (Xd6, X = Maestria). Apenas cortante (LB p. 174).' },
+  { name: 'Amplificadora', desc: '+1 dado de dano em habilidades de técnica ou marciais (LB p. 174).' },
+  { name: 'Armazenadora', desc: 'Guarda até 5 PE no interior durante descanso (LB p. 174).' },
+  { name: 'Balanceada', desc: '+2 em Atletismo e Acrobacia enquanto empunhada (LB p. 174).' },
+  { name: 'Canalizadora', desc: '+1 na CD de aptidões e técnica (LB p. 174).' },
+  { name: 'Catalisadora', desc: '+3 na CD de aptidões e técnica em vez de +1. Requer Canalizadora (LB p. 174).' },
+  { name: 'Certeira', desc: 'O valor de crítico da arma diminui em 1. Incompatível com Destruidora (LB p. 174).' },
+  { name: 'Compartimento', desc: 'Armazena 1 óleo ou veneno (Mistura); aplica como ação livre (LB p. 174).' },
+  { name: 'Defensora', desc: '+2 na Classe de Armadura enquanto estiver manuseando a arma (LB p. 174).' },
+  { name: 'Destruidora', desc: '+1 dado de dano adicional em acertos críticos. Incompatível com Certeira (LB p. 174).' },
+  { name: 'Discreta', desc: '+3 em Furtividade enquanto estiver manejando a arma (LB p. 174).' },
+  { name: 'Drenadora', desc: 'Recupera 2 PE ao matar uma maldição (LB p. 175).' },
+  { name: 'Elemental', desc: 'Converte o tipo de dano da arma para um elemento à escolha (LB p. 175).' },
+  { name: 'Fidedigna', desc: '+2 nas rolagens de dano da arma (LB p. 175).' },
+  { name: 'Harmonizada', desc: 'Ao acertar um crítico, ganha 1 PE temporário (LB p. 175).' },
+  { name: 'Imponente', desc: '+3 em Intimidação enquanto empunhada (LB p. 175).' },
+  { name: 'Infalível', desc: '+2 adicionais nas rolagens de dano. Requer Fidedigna (LB p. 175).' },
+  { name: 'Longa', desc: '+1,5m alcance corpo-a-corpo ou +9m distância (LB p. 175).' },
+  { name: 'Mira', desc: '+12m de alcance em armas à distância (LB p. 175).' },
+  { name: 'Otimizada', desc: '+2 em Iniciativa enquanto manejar (LB p. 175).' },
+  { name: 'Penetrante', desc: 'Ignora RD igual ao bônus de maestria (LB p. 175).' },
+  { name: 'Potente', desc: '+1 dado de dano ao dano padrão da arma (LB p. 175).' },
+  { name: 'Precisa', desc: '+2 nas rolagens de acerto (LB p. 175).' },
+  { name: 'Reluzente', desc: '+3 em Enganação para fintar um inimigo (LB p. 175).' },
+  { name: 'Retorno', desc: 'Arma de arremesso retorna imediatamente para a posse do portador (LB p. 175).' },
+  { name: 'Sintonizada', desc: '+1 dado de dano adicional quando causar dano do elemento sintonizado (LB p. 175).' }
+];
+
+const COOK_MEAL_PROPS = [
+  { name: 'Cativante', instant: 'alma', desc: 'Concede pontos de alma temporários iguais a 5 × Maestria do cozinheiro (LB p. 166).' },
+  { name: 'Energética', instant: 'pe', desc: 'Concede PE temporários iguais a 2 × Maestria do cozinheiro (LB p. 166).' },
+  { name: 'Leve', desc: '+1,5m × ⌊Maestria/2⌋ de movimento até o próximo descanso (LB p. 166).' },
+  { name: 'Nutritiva', desc: '+2d3 em testes de resistência (quantidade = 2 × Maestria) (LB p. 166).' },
+  { name: 'Picante', desc: '+⌊Maestria/2⌋ em rolagens de acerto até o próximo descanso (LB p. 166).' },
+  { name: 'Reforçada', desc: '+Maestria na Classe de Armadura até o próximo descanso (LB p. 166).' },
+  { name: 'Refrescante', desc: 'Vantagem nas próximas rolagens de perícia (quantidade = Maestria) (LB p. 166).' },
+  { name: 'Revigorante', instant: 'pv', desc: 'Concede PV temporários iguais a 5 × Maestria do cozinheiro (LB p. 166).' }
+];
+
+const DOMAIN_TABLES = {
+  ampDmg: [
+    { dice: 1, flat: 5 },
+    { dice: 2, flat: 5 },
+    { dice: 3, flat: 10 },
+    { dice: 4, flat: 10 },
+    { dice: 5, flat: 15 }
+  ],
+  ampCD: [2, 4, 6, 8, 10],
+  ampIgnoreRD: [
+    '-3 RD',
+    '-6 RD',
+    '-10 RD',
+    '-12 RD (remove resistência)',
+    '-15 RD (imune→resist., resist.→normal)'
+  ],
+  envDmg: ['1d10+5', '2d6+10', '2d10+15', '2d12+20', '3d10+25'],
+  envSlow: [3, 6, 9, 12, 18],
+  envCond: [
+    'Fracas (2 dados)',
+    'Fracas/Médias (4 dados)',
+    'Fracas/Médias/Fortes (6 dados)',
+    'Fracas/Médias/Fortes (8 dados)',
+    'Todas até Extremas (12 dados)'
+  ]
+};
+
+const TRAININGS = [
+  {
+    id: 'agilidade', name: 'Treino de Agilidade',
+    steps: [
+      { label: '1ª Etapa', desc: 'Seu movimento aumenta em 1,5 metros.', effects: [{ type: 'derived', target: 'movimento', value: 1.5 }] },
+      { label: '2ª Etapa', desc: 'Você recebe +2 em rolagens de Acrobacia.', effects: [{ type: 'skillBonus', target: 'Acrobacia', value: 2 }] },
+      { label: '3ª Etapa', desc: 'Na 1ª rodada de combate, recebe uma Ação de Movimento adicional.', effects: [] },
+      { label: '4ª Etapa', desc: 'Você recebe +2 em rolagens de Reflexos.', effects: [{ type: 'skillBonus', target: 'Reflexos', value: 2 }] },
+      { label: 'Treinamento Completo', desc: 'Margem de crítico em TR Reflexos reduz em 2. Limite máximo de Destreza +5 e movimento +3m.', effects: [{ type: 'attrCap', target: 'des', value: 5 }, { type: 'derived', target: 'movimento', value: 3 }] }
+    ]
+  },
+  {
+    id: 'barreiras', name: 'Treino de Barreiras',
+    steps: [
+      { label: '1ª Etapa', desc: 'PV das paredes de Barreira aumentam em +5.', effects: [] },
+      { label: '2ª Etapa', desc: 'Máximo de paredes de Barreira aumenta em +2.', effects: [] },
+      { label: '3ª Etapa', desc: 'Seu Nível de Aptidão em Barreiras aumenta em 1.', effects: [{ type: 'aptitudeLevel', target: 'barreira', value: 1 }] },
+      { label: '4ª Etapa', desc: 'PV das paredes de Barreira aumentam em +5.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Toda parede de Técnica de Barreira recebe RD igual ao Nível de Aptidão em Barreiras.', effects: [] }
+    ]
+  },
+  {
+    id: 'compreensao', name: 'Treino de Compreensão',
+    steps: [
+      { label: '1ª Etapa', desc: 'Seu máximo de energia amaldiçoada aumenta em 1.', effects: [{ type: 'derived', target: 'peMax', value: 1 }] },
+      { label: '2ª Etapa', desc: 'Seu Nível de Aptidão em Energia aumenta em 1.', effects: [{ type: 'aptitudeLevel', target: 'energia', value: 1 }] },
+      { label: '3ª Etapa', desc: 'Seu máximo de energia amaldiçoada aumenta em 2.', effects: [{ type: 'derived', target: 'peMax', value: 2 }] },
+      { label: '4ª Etapa', desc: 'Você recebe uma aptidão amaldiçoada à sua escolha.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Aumenta um nível de aptidão à sua escolha em 1.', effects: [] }
+    ]
+  },
+  {
+    id: 'controle_energia', name: 'Controle de Energia',
+    steps: [
+      { label: '1ª Etapa', desc: 'Seu máximo de energia amaldiçoada aumenta em 1.', effects: [{ type: 'derived', target: 'peMax', value: 1 }] },
+      { label: '2ª Etapa', desc: 'Ao iniciar combate, recebe 1d4+1 PE temporários.', effects: [] },
+      { label: '3ª Etapa', desc: 'Seu máximo de energia amaldiçoada aumenta em 2.', effects: [{ type: 'derived', target: 'peMax', value: 2 }] },
+      { label: '4ª Etapa', desc: 'Seu Nível de Aptidão em Controle e Leitura aumenta em 1.', effects: [{ type: 'aptitudeLevel', target: 'controle', value: 1 }] },
+      { label: 'Treinamento Completo', desc: 'No começo de cada rodada de combate, recupera PE igual a metade do seu bônus de maestria.', effects: [] }
+    ]
+  },
+  {
+    id: 'dominios', name: 'Treino de Domínios',
+    steps: [
+      { label: '1ª Etapa', desc: '+1 em rolagens para confrontos de expansões.', effects: [] },
+      { label: '2ª Etapa', desc: '1x/cena, vantagem durante confronto prolongado de domínios.', effects: [] },
+      { label: '3ª Etapa', desc: '+1 em rolagens para confrontos de expansões.', effects: [] },
+      { label: '4ª Etapa', desc: 'Pode colocar um efeito adicional em sua expansão de domínio.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Recebe a aptidão amaldiçoada Modificação Completa.', effects: [] }
+    ]
+  },
+  {
+    id: 'energia_reversa', name: 'Energia Reversa',
+    steps: [
+      { label: '1ª Etapa', desc: 'Quantidade de pontos de energia reversa gastos em Aptidões aumenta em 1.', effects: [] },
+      { label: '2ª Etapa', desc: 'Seu Nível de Aptidão em Energia Reversa aumenta em 1.', effects: [{ type: 'aptitudeLevel', target: 'reversa', value: 1 }] },
+      { label: '3ª Etapa', desc: 'Custo para regenerar membro/ferida interna reduz em 2 pontos de ER.', effects: [] },
+      { label: '4ª Etapa', desc: 'Pode usar Fluxo Constante para regenerar membros.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Regeneração Aprimorada cura exaustão de técnica em 1 turno por 2 ER.', effects: [] }
+    ]
+  },
+  {
+    id: 'luta', name: 'Treino de Luta',
+    steps: [
+      { label: '1ª Etapa', desc: 'Dano desarmado torna-se 1d4 (ou +1 se já igual/maior).', effects: [] },
+      { label: '2ª Etapa', desc: '+2 na CA e em rolagens para Agarrar, Derrubar e Empurrar.', effects: [{ type: 'derived', target: 'ca', value: 2 }] },
+      { label: '3ª Etapa', desc: 'Dano desarmado torna-se 1d6 (ou +2 se já igual/maior).', effects: [] },
+      { label: '4ª Etapa', desc: 'Dano desarmado torna-se 1d8 (ou +2 se já igual/maior).', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Acesso ao efeito crítico de pugilato + 1x/rodada vantagem em Luta.', effects: [] }
+    ]
+  },
+  {
+    id: 'manejo_arma', name: 'Manejo de Arma',
+    steps: [
+      { label: '1ª Etapa', desc: 'Maestria na arma escolhida (ou +1 acerto e dano se já possuir).', effects: [] },
+      { label: '2ª Etapa', desc: '1x/rodada soma 1d10 no ataque com a arma escolhida.', effects: [] },
+      { label: '3ª Etapa', desc: '+1 acerto e +2 dano com a arma escolhida.', effects: [] },
+      { label: '4ª Etapa', desc: 'Acesso ao efeito crítico do grupo da arma escolhida.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Arma escolhida recebe uma propriedade de ferramenta amaldiçoada adicional.', effects: [] }
+    ]
+  },
+  {
+    id: 'pericia', name: 'Treino de Perícia',
+    steps: [
+      { label: '1ª Etapa', desc: 'Maestria na perícia escolhida (ou +1 se já possuir).', effects: [] },
+      { label: '2ª Etapa', desc: '2x/descanso vantagem na perícia escolhida.', effects: [] },
+      { label: '3ª Etapa', desc: 'Especialista na perícia escolhida (ou +2 se já for).', effects: [] },
+      { label: '4ª Etapa', desc: '1x/cena sucesso garantido na perícia escolhida.', effects: [] },
+      { label: 'Treinamento Completo', desc: 'Ao tirar menos de 5 no d20 na perícia escolhida, pode rolar novamente.', effects: [] }
+    ]
+  },
+  {
+    id: 'potencial_fisico', name: 'Potencial Físico',
+    steps: [
+      { label: '1ª Etapa', desc: 'Máximo de pontos de vigor aumenta em 1.', effects: [{ type: 'derived', target: 'vigorBonus', value: 1 }] },
+      { label: '2ª Etapa', desc: 'Recebe uma Dádiva do Céu adicional.', effects: [] },
+      { label: '3ª Etapa', desc: 'Máximo de pontos de vigor aumenta em 2.', effects: [{ type: 'derived', target: 'vigorBonus', value: 2 }] },
+      { label: '4ª Etapa', desc: '+2 pontos de atributo para distribuir entre físicos (supera limite).', effects: [] },
+      { label: 'Treinamento Completo', desc: 'No começo de toda rodada de combate, recupera vigor igual a metade da maestria.', effects: [] }
+    ]
+  },
+  {
+    id: 'resistencia', name: 'Treino de Resistência',
+    steps: [
+      { label: '1ª Etapa', desc: 'Seus pontos de vida máximos aumentam em 4.', effects: [{ type: 'derived', target: 'pvMax', value: 4 }] },
+      { label: '2ª Etapa', desc: 'Dados de vida disponíveis por descanso aumentam em 2.', effects: [{ type: 'derived', target: 'extraHitDice', value: 2 }] },
+      { label: '3ª Etapa', desc: 'Recebe +2 em rolagens de Fortitude.', effects: [{ type: 'skillBonus', target: 'Fortitude', value: 2 }] },
+      { label: '4ª Etapa', desc: 'Seus pontos de vida máximos aumentam em 6.', effects: [{ type: 'derived', target: 'pvMax', value: 6 }] },
+      { label: 'Treinamento Completo', desc: 'Margem crítico em Fortitude reduz em 2. 1x/cena ignora 1ª falha em morte. PV máximos +10.', effects: [{ type: 'derived', target: 'pvMax', value: 10 }] }
+    ]
+  }
+];
+
+const VOTO_PRESETS = [
+  {
+    name: 'Hora Extra',
+    type: 'Voto Próprio',
+    status: 'Ativo',
+    mode: 'extra', // 'trabalho' (80% PE) | 'extra' (120% PE)
+    parties: 'Consigo mesmo',
+    condition: 'Durante o horário de trabalho estipulado, seu máximo de PE é reduzido a 80% do padrão.',
+    benefit: 'Fora do horário de trabalho (em cena de ação/combate), seu máximo de PE aumenta para 120% do padrão e você recupera a diferença.',
+    penalty: 'Perde os bônus do voto.',
+    effects: [{ type: 'horaExtra' }]
+  },
+  {
+    name: 'Revelando a Mão',
+    type: 'Voto Próprio',
+    status: 'Ativo',
+    parties: 'Consigo mesmo (em combate)',
+    condition: 'Explicar vocalmente o funcionamento da sua técnica amaldiçoada ao(s) oponente(s) (ação livre).',
+    benefit: 'Escolha 1 melhoria na habilidade explicada: +⌊Maestria/2⌋ dados de dano, +(1 + ⌊Maestria/2⌋) na CD, ou +(1 + ⌊Maestria/2⌋) no acerto.',
+    penalty: 'O oponente passa a conhecer o funcionamento da sua técnica; se mentir, requer Enganação vs Intuição (-4 no TR do alvo se vencer).',
+    effects: [{ type: 'revelandoMaoCD' }]
+  },
+  {
+    name: 'Sacrifício Corporal: Leve',
+    type: 'Voto Emergencial',
+    status: 'Em Espera',
+    parties: 'Consigo mesmo (emergência)',
+    condition: 'Receber uma condição obrigatória por 2 rodadas (Abalado, Desorientado, Enjoado ou Lento).',
+    benefit: 'Recebe imediatamente +4 Pontos de Energia Amaldiçoada (ação bônus ou reação).',
+    penalty: 'Condição não pode ser removida durante as 2 rodadas.',
+    effects: [{ type: 'peMax', value: 4 }]
+  },
+  {
+    name: 'Sacrifício Corporal: Médio',
+    type: 'Voto Emergencial',
+    status: 'Em Espera',
+    parties: 'Consigo mesmo (emergência)',
+    condition: 'Sacrificar um olho ou criar uma ferida interna grave (aplica consequências de perda de membro).',
+    benefit: 'Recebe imediatamente +8 Pontos de Energia Amaldiçoada (ação bônus ou reação).',
+    penalty: 'Consequências da tabela de perda de membros até cura avançada.',
+    effects: [{ type: 'peMax', value: 8 }]
+  },
+  {
+    name: 'Sacrifício Corporal: Grave',
+    type: 'Voto Emergencial',
+    status: 'Em Espera',
+    parties: 'Consigo mesmo (emergência)',
+    condition: 'Sacrificar um braço ou perna (aplica consequências de perda de membro).',
+    benefit: 'Recebe imediatamente +12 Pontos de Energia Amaldiçoada (ação bônus ou reação).',
+    penalty: 'Perda do membro até regeneração com Energia Reversa Aprimorada.',
+    effects: [{ type: 'peMax', value: 12 }]
+  },
+  {
+    name: 'Restrição Congênita: Corpo por Energia',
+    type: 'Restrição Celeste',
+    status: 'Ativo',
+    parties: 'Imposto no nascimento',
+    condition: 'Atributos físicos (FOR, DES, CON) limitados a no máximo 4.',
+    benefit: 'Atributos mentais (INT, SAB, CAR) +4 (limite natural 30) e máximo de Energia Amaldiçoada multiplicado por 1,5x.',
+    penalty: 'Imutável.',
+    effects: [
+      { type: 'attrMaxCap', target: 'for', value: 4 },
+      { type: 'attrMaxCap', target: 'des', value: 4 },
+      { type: 'attrMaxCap', target: 'con', value: 4 },
+      { type: 'attr', target: 'int', value: 4, capTarget: 30 },
+      { type: 'attr', target: 'sab', value: 4, capTarget: 30 },
+      { type: 'attr', target: 'car', value: 4, capTarget: 30 },
+      { type: 'peMultiplier', value: 1.5 }
+    ]
+  },
+  {
+    name: 'Contrato de Submissão',
+    type: 'Voto Contratual',
+    status: 'Ativo',
+    parties: 'Entre dois indivíduos',
+    condition: 'Ao dizer a palavra-chave acordada, a outra parte assume o controle por 1 minuto sem poder matar ninguém.',
+    benefit: 'Troca contratual acordada (ex: restauração de vida / poder emprestado).',
+    penalty: 'Quebrar um voto contratual acarreta punição severa imposta pela energia amaldiçoada.',
+    effects: []
+  }
+];
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function calcMod(val) {
+  return Math.floor((val - 10) / 2);
+}
+
+function fmtSign(n) {
+  return n >= 0 ? `+${n}` : `${n}`;
+}
+
+function getMaestria(level) {
+  return 2 + Math.floor((clamp(level, 1, 20) - 1) / 4);
+}
+
+function getSuggestedGrade(level) {
+  if (level <= 4) return '4º Grau';
+  if (level <= 7) return '3º Grau';
+  if (level <= 13) return '2º Grau';
+  if (level <= 18) return '1º Grau';
+  return 'Grau Especial';
+}
+
+function createDefaultCharacter(overrides = {}) {
+  return {
+    id: 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    name: overrides.name || 'Feiticeiro Jujutsu',
+    player: overrides.player || '',
+    campaign: overrides.campaign || '',
+    level: overrides.level || 1,
+    xp: overrides.xp || 0,
+    grade: overrides.grade || '4º Grau',
+    origin: overrides.origin || 'Inato',
+    clan: overrides.clan || 'Clã Gojo',
+    originChoices: {
+      attrPlus2: 'int',
+      attrPlus1: 'des',
+      pick4: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 },
+      pick2: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 },
+      restringidoPlus: { for: 1, des: 1, con: 0 },
+      derivadoCapUps: [],
+      anatomies: [], // { name, choice }
+      dadivas: [], // string names
+      clanSkills: [],
+      semTecnicaSkills: [],
+      focoAmaldicoado: 'Destruição',
+      restringidoCAAttr: 'con',
+      combatStyle: 'Estilo do Duelista',
+      combatStyles: ['Estilo do Duelista'],
+      fundamentos: [],
+      controladorApogeu: '',
+      golpeElementalTypes: []
+    },
+    spec: overrides.spec || 'Especialista em Técnica',
+    primarySpecLevel: null,
+    multiclass: [], // [{ spec, level }]
+    specLevel2: 0,
+    spec2: '',
+    specCDAttr: overrides.specCDAttr || 'int',
+    skillExtraSourceAttr: 'int',
+    baseAttrs: overrides.baseAttrs || { for: 8, des: 14, con: 13, int: 15, sab: 12, car: 10 },
+    levelAttrUps: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 },
+    manualAttrBonus: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 },
+    pvCur: 11,
+    pvTemp: 0,
+    peCur: 8,
+    peTemp: 0,
+    integridadeCur: 100,
+    integridadeTemp: 0,
+    deathSaves: { success: [false, false, false], fail: [false, false, false] },
+    hitDiceSpent: { d12: 0, d10: 0, d8: 0 },
+    caExtraManual: 0,
+    iniciativaManual: 0,
+    atencaoManual: 0,
+    movimentoManual: 0,
+    espacosManual: 0,
+    rdManual: 0,
+    pvManual: 0,
+    peManual: 0,
+    skills: {
+      'Feitiçaria': 'maestria',
+      'Astúcia': 'maestria',
+      'Ocultismo': 'maestria',
+      'Vontade': 'maestria'
+    },
+    skillOutros: {},
+    customSkillNames: {
+      oficio2: 'Ofício (Ferreiro)',
+      oficio3: 'Ofício (Canalizador)',
+      oficio4: 'Ofício (Alquimista)'
+    },
+    talents: [], // { name, choice, choice2, choice3, desc }
+    specAbilities: [], // { name, choice, choice2, curUses, maxUses, cost, desc }
+    aptitudeLevels: { energia: 0, controle: 0, barreira: 0, dominio: 0, reversa: 0 },
+    aptitudes: [], // { name, category, desc }
+    technique: {
+      name: overrides.techName || 'Técnica Inata',
+      basicDesc: overrides.techDesc || 'Descreva aqui o funcionamento básico da sua técnica amaldiçoada.',
+      keyAttr: overrides.keyAttr || 'int',
+      skill: 'Feitiçaria',
+      extraKnown: 0,
+      cdManual: 0,
+      hitManual: 0,
+      skills: [],
+      domainName: '',
+      domainType: 'Completa',
+      domainDesc: ''
+    },
+    uniform: { modId: 'comum', props: [], name: 'Uniforme Escolar Jujutsu' },
+    shield: { id: 'nenhum', props: [] },
+    weapons: [
+      { id: 'w_unarmed', name: 'Ataque Desarmado (Punhos)', cat: 'Simples', group: 'Pugilato', dmg: 'Desarmado', crit: 20, type: 'Impacto', props: 'Desarmado', attr: 'for', skill: 'Luta', ranged: false, hasMaestria: true, cursedProps: [], equipped: true, spaces: 0, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' },
+      { id: 'w1', name: 'Adaga', cat: 'Simples', group: 'Faca', dmg: '1d4', crit: 18, type: 'Perfurante', props: 'A|F|L|M [6/18]', attr: 'des', skill: 'Luta', ranged: false, hasMaestria: true, cursedProps: [], equipped: true, spaces: 1, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' }
+    ],
+    inventory: [
+      { id: 'i1', name: 'Pérola Carregada', cat: 'Espiritual', qty: 1, spaces: 1, cost: 1, equipped: false, desc: 'Ação bônus: recupera 3 PE.' }
+    ],
+    kits: ['Ferramentas de Canalizador'],
+    maestriasNote: 'Armas simples e armas à distância. 2 Kits de ferramentas.',
+    caracteristicasNote: '',
+    shikigamis: [],
+    trainings: {},
+    votos: [], // { id, name, type, status, mode, parties, condition, benefit, penalty, effects: [...] }
+    activeConditions: [],
+    appearance: {
+      idade: '', altura: '', peso: '', genero: '', cabelos: '', olhos: '',
+      pele: '', aura: '', roupas: '', tamanho: 'Médio', marcas: '',
+      tracos: '', ideais: '', ligacoes: '', defeitos: '', historia: ''
+    }
+  };
+}
+
+function normalizePt(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+// Parses Portuguese RPG descriptions like "+5 em agilidade", "+2 dados de dano", "+1d6 de dano", "+3 no dano", "+2 no acerto", "+4 de RD", "-2 na CA", "+3m de movimento"
+// Careful to avoid false positives on "custo 2 PE", "alcance 12m", "causar 4d8 de dano", "dano 3d8".
+function parsePortugueseModifiers(text) {
+  const raw = String(text || '');
+  if (!raw.trim()) return [];
+  const norm = normalizePt(raw);
+
+  const found = [];
+  const seenKey = new Set();
+  const occupiedRanges = [];
+
+  function overlaps(start, end) {
+    return occupiedRanges.some(([s, e]) => start < e && end > s);
+  }
+  function addResult(effectBase, num, start, end) {
+    if (effectBase.type === 'extraDmgDice') {
+      if (!num || overlaps(start, end)) return;
+      const key = `extraDmgDice:${num}`;
+      if (seenKey.has(key)) return;
+      seenKey.add(key);
+      occupiedRanges.push([start, end]);
+      found.push({ ...effectBase, value: num, autoDetected: true });
+      return;
+    }
+    if (!Number.isFinite(num) || num === 0) return;
+    if (overlaps(start, end)) return;
+    const key = `${effectBase.type}:${effectBase.target || ''}`;
+    if (seenKey.has(key)) return;
+    seenKey.add(key);
+    occupiedRanges.push([start, end]);
+    found.push({ ...effectBase, value: num, autoDetected: true });
+  }
+  function parseNum(s) {
+    return parseFloat(String(s).replace(',', '.'));
+  }
+
+  let m;
+
+  // --- LEVEL SCALING PATTERNS (Character Level vs. explicit Specialization Level) ---
+  const SPEC_CANON = {
+    'lutador': 'Lutador',
+    'especialista em combate': 'Especialista em Combate',
+    'especialista em tecnica': 'Especialista em Técnica',
+    'especialista em tecnicas': 'Especialista em Técnica',
+    'controlador': 'Controlador',
+    'suporte': 'Suporte',
+    'restringido': 'Restringido'
+  };
+  function detectDerivedTarget(ctx) {
+    if (/\b(?:reducao\s+de\s+danos?|rd\b)/.test(ctx)) return 'rd';
+    if (/\b(?:pontos?\s+de\s+energia|pe\b|energia\s+amaldicoada)/.test(ctx)) return 'peMax';
+    if (/\b(?:pontos?\s+de\s+vida|pv\b|vida)/.test(ctx)) return 'pvMax';
+    if (/\b(?:classe\s+de\s+armadura|ca\b)/.test(ctx)) return 'ca';
+    if (/\b(?:movimento|deslocamento)\b/.test(ctx)) return 'movimento';
+    return null;
+  }
+  function findLevelTarget(match) {
+    const before = norm.slice(Math.max(0, match.index - 55), match.index);
+    const after = norm.slice(match.index + match[0].length, match.index + match[0].length + 28);
+    return detectDerivedTarget(before) || (/\b(?:em|na|no|de)\b/.test(after) ? detectDerivedTarget(after) : null);
+  }
+  const reSpecHalf = /\b(?:metade\s+do\s+(?:seu\s+)?nivel\s+de)\s+(lutador|especialista\s+em\s+combate|especialista\s+em\s+tecnicas?|controlador|suporte|restringido)\b/g;
+  while ((m = reSpecHalf.exec(norm)) !== null) {
+    const tgt = findLevelTarget(m);
+    const spKey = m[1].replace(/\s+/g, ' ');
+    if (tgt && SPEC_CANON[spKey]) {
+      addResult({ type: 'addHalfSpecLevelDerived', spec: SPEC_CANON[spKey], target: tgt }, 1, m.index, m.index + m[0].length);
+    }
+  }
+  const reSpecFull = /\b(?:igual\s+ao\s+(?:seu\s+)?nivel\s+de|soma\s+(?:o\s+)?(?:seu\s+)?nivel\s+de)\s+(lutador|especialista\s+em\s+combate|especialista\s+em\s+tecnicas?|controlador|suporte|restringido)\b/g;
+  while ((m = reSpecFull.exec(norm)) !== null) {
+    const tgt = findLevelTarget(m);
+    const spKey = m[1].replace(/\s+/g, ' ');
+    if (tgt && SPEC_CANON[spKey]) {
+      addResult({ type: 'addSpecLevelDerived', spec: SPEC_CANON[spKey], target: tgt }, 1, m.index, m.index + m[0].length);
+    }
+  }
+  const reCharHalf = /\bmetade\s+do\s+(?:seu\s+)?nivel(?:\s+de\s+personagem)?(?!\s+de\s+(?:lutador|especialista|controlador|suporte|restringido))/g;
+  while ((m = reCharHalf.exec(norm)) !== null) {
+    const tgt = findLevelTarget(m);
+    if (tgt) {
+      addResult({ type: 'addHalfLevelDerived', target: tgt }, 1, m.index, m.index + m[0].length);
+    }
+  }
+  const reCharFull = /\b(?:igual\s+ao\s+(?:seu\s+)?nivel(?:\s+de\s+personagem)?|soma\s+(?:o\s+)?(?:seu\s+)?nivel(?:\s+de\s+personagem)?)(?!\s+de\s+(?:lutador|especialista|controlador|suporte|restringido))/g;
+  while ((m = reCharFull.exec(norm)) !== null) {
+    const tgt = findLevelTarget(m);
+    if (tgt) {
+      addResult({ type: 'addLevelDerived', target: tgt }, 1, m.index, m.index + m[0].length);
+    }
+  }
+
+  // --- COMBAT & DAMAGE PATTERNS (run BEFORE generic targets so they claim ranges cleanly) ---
+
+  // 1. Dice step: "+1 passo de dado", "aumenta o dado de dano em 1 passo"
+  const reStepA = /([+-]\s*\d+)\s*passos?\s*(?:de\s+dado|nos?\s+dados?)?(?:\s*de\s+dano)?/g;
+  while ((m = reStepA.exec(norm)) !== null) {
+    addResult({ type: 'dmgDieStep' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reStepB = /\b(?:aumenta|eleva|sobe|avanca|melhora)\b[^.;,]{0,30}?\bdados?\s*(?:de\s+dano\s+)?em\s*(\d+)\s*passos?/g;
+  while ((m = reStepB.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'dmgDieStep' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+
+  // 2. Damage dice count: "+2 dados de dano", "+1 dado de dano", "aumenta o dano em 2 dados", "recebe 1 dado de dano adicional"
+  function pickDiceType(ctx) {
+    if (/\b(tecnica|habilidades?\s+de\s+tecnica|feitic)/i.test(ctx)) return 'techDmgDice';
+    if (/\b(desarmado|punho|soco|chute|pugilat)/i.test(ctx)) return 'unarmedDice';
+    return 'dmgDice';
+  }
+  const reDiceA = /([+-]\s*\d+)\s*dados?\s+(?:adicionai?s?\s+|extras?\s+)?de\s+dano(?:\s+em\s+(?:habilidades?\s+de\s+tecnica|ataques?\s+desarmados?))?/g;
+  while ((m = reDiceA.exec(norm)) !== null) {
+    const tail = norm.slice(m.index, Math.min(norm.length, m.index + m[0].length + 45));
+    addResult({ type: pickDiceType(tail) }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reDiceB = /\b(recebe|ganha|concede|da|adiciona|soma|causa|aumenta|aumentar|mais|em)\b[^.;,]{0,20}?\b(\d+)\s*dados?\s+(?:adicionai?s?\s+|extras?\s+)?de\s+dano(?:\s+em\s+(?:habilidades?\s+de\s+tecnica|ataques?\s+desarmados?))?/g;
+  while ((m = reDiceB.exec(norm)) !== null) {
+    // Skip phrasing like "até um máximo de 2 dados adicionais de dano"
+    const pre = norm.slice(Math.max(0, m.index - 22), m.index + m[0].indexOf(m[2]));
+    if (/\b(maximo|ate)\s+(?:de\s+)?$/.test(pre)) continue;
+    const tail = norm.slice(m.index, Math.min(norm.length, m.index + m[0].length + 45));
+    const pos = m.index + m[0].lastIndexOf(m[2]);
+    addResult({ type: pickDiceType(tail) }, parseNum(m[2]), pos, m.index + m[0].length);
+  }
+  const reDiceC = /\b(reduz|diminui|perde)\b[^.;,]{0,18}?\b(\d+)\s*dados?\s+de\s+dano/g;
+  while ((m = reDiceC.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[2]);
+    addResult({ type: 'dmgDice' }, -Math.abs(parseNum(m[2])), pos, m.index + m[0].length);
+  }
+  const reDiceD = /\b(?:aumenta|eleva|soma)\b[^.;,]{0,20}?\bdano\b[^.;,]{0,12}?\bem\s+(\d+)\s*dados?/g;
+  while ((m = reDiceD.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'dmgDice' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+
+  // 3. Extra damage dice term: "+1d6 de dano", "adiciona 2d8 de dano adicional", "recebe +1d4 de dano"
+  // Strictly requires explicit "+" or bonus verb (adiciona/soma/acrescenta) or "adicional/extra" — NEVER matches "causa 3d8 de dano" or "dano 3d8"!
+  const reExtA = /\+\s*(\d+d(?:4|6|8|10|12))\s*(?:de\s+dano(?:\s+adicional|\s+extra)?|dano\s+extra)/g;
+  while ((m = reExtA.exec(norm)) !== null) {
+    addResult({ type: 'extraDmgDice' }, m[1].toLowerCase(), m.index, m.index + m[0].length);
+  }
+  const reExtB = /\b(?:adiciona|soma|acrescenta|recebe\s+mais)\s+(?:\+\s*)?(\d+d(?:4|6|8|10|12))\s+(?:de\s+)?dano/g;
+  while ((m = reExtB.exec(norm)) !== null) {
+    const pos = m.index + m[0].indexOf(m[1]);
+    addResult({ type: 'extraDmgDice' }, m[1].toLowerCase(), pos, m.index + m[0].length);
+  }
+  const reExtC = /\b(\d+d(?:4|6|8|10|12))\s+de\s+dano\s+(?:adicional|extra)\b/g;
+  while ((m = reExtC.exec(norm)) !== null) {
+    const pre = norm.slice(Math.max(0, m.index - 22), m.index);
+    if (/\b(?:causa|causando|sofre|sofreu|recebeu|toma)\s*$/.test(pre)) continue;
+    addResult({ type: 'extraDmgDice' }, m[1].toLowerCase(), m.index, m.index + m[0].length);
+  }
+
+  // 4. Crit margin improvement: "+1 na margem de critico", "valor de critico diminui em 1", "critico -1"
+  const reCritA = /(?:\+\s*(\d+)|(\d+))\s*(?:de\s+|na\s+|em\s+)?margem\s+de\s+critico/g;
+  while ((m = reCritA.exec(norm)) !== null) {
+    const v = parseNum(m[1] || m[2]);
+    addResult({ type: 'critBonus' }, Math.abs(v), m.index, m.index + m[0].length);
+  }
+  const reCritB = /\b(?:valor\s+de\s+|margem\s+de\s+)?critico\s+(?:diminui|reduz|cai|baixa)\s+(?:em\s+)?(\d+)|\b(?:diminui|reduz)\s+(?:o\s+)?(?:valor\s+de\s+)?critico\s+em\s+(\d+)/g;
+  while ((m = reCritB.exec(norm)) !== null) {
+    const v = parseNum(m[1] || m[2]);
+    addResult({ type: 'critBonus' }, Math.abs(v), m.index, m.index + m[0].length);
+  }
+
+  // 5. Redução de Dano (RD): "+4 de redução de dano", "recebe 2 de redução de dano", "+3 de RD", "RD +2"
+  const reRDA = /([+-]\s*\d+)\s*(?:de\s+|na\s+|em\s+)?(?:reducao\s+de\s+danos?|rd\b)/g;
+  while ((m = reRDA.exec(norm)) !== null) {
+    addResult({ type: 'derived', target: 'rd' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reRDB = /\b(?:recebe|ganha|concede|possui|tem|adiciona|soma)\b[^.;,]{0,18}?\b(\d+)\s+de\s+(?:reducao\s+de\s+danos?|rd\b)/g;
+  while ((m = reRDB.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'derived', target: 'rd' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+  const reRDC = /\b(?:rd|reducao\s+de\s+danos?)\s*(?:\:\s*|em\s+)?([+-]\s*\d+)/g;
+  while ((m = reRDC.exec(norm)) !== null) {
+    addResult({ type: 'derived', target: 'rd' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+
+  // 6. Flat damage bonus: "+3 no dano", "+4 nas rolagens de dano", "+5 de dano", "aumenta o dano em 3"
+  const reDmgFlatA = /([+-]\s*\d+)(?!\s*d\d)(?!\s*dados?)\s+(?:no|de|nas?|em)\s+(?:todas?\s+as?\s+)?(?:rolagens?\s+de\s+)?dano\b/g;
+  while ((m = reDmgFlatA.exec(norm)) !== null) {
+    const ctx = norm.slice(Math.max(0, m.index - 18), m.index);
+    if (/\breducao\s+de\s*$/.test(ctx)) continue;
+    addResult({ type: 'allDmgBonus' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reDmgFlatB = /\b(?:aumenta|eleva|recebe|ganha|concede|adiciona|soma)\b[^.;,]{0,20}?\bdano\b\s+em\s+(?:\+\s*)?(\d+)(?!\s*d\d)(?!\s*passos?)(?!\s*dados?)/g;
+  while ((m = reDmgFlatB.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'allDmgBonus' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+  const reDmgFlatC = /\b(?:recebe|ganha|concede|adiciona|soma|bonus\s+de)\s+(?:\+\s*)?(\d+)(?!\s*d\d)(?!\s*dados?)\s+(?:de\s+|no\s+|nas?\s+)?(?:rolagens?\s+de\s+)?dano\b/g;
+  while ((m = reDmgFlatC.exec(norm)) !== null) {
+    const pre = norm.slice(Math.max(0, m.index - 15), m.index + m[0].indexOf(m[1]));
+    if (/\breducao\b/.test(pre)) continue;
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'allDmgBonus' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+
+  // 7. Flat hit / attack bonus: "+2 no acerto", "+3 para acertar", "+2 em ataques", "+2 em rolagens de ataque"
+  const reHitA = /([+-]\s*\d+)(?!\s*d\d)\s+(?:no|de|em|na|para|nas?)\s+(?:(?:rolagens?|testes?)\s+de\s+)?(?:acerto|acertar|ataques?)\b(?!\s+de\s+tecnica)/g;
+  while ((m = reHitA.exec(norm)) !== null) {
+    addResult({ type: 'allHitBonus' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reHitB = /\b(?:recebe|ganha|concede|da|adiciona|soma|bonus\s+de)\s+(?:\+\s*)?(\d+)(?!\s*d\d)\s+(?:no|de|em|para|nas?)\s+(?:(?:rolagens?|testes?)\s+de\s+)?(?:acerto|acertar|ataques?)\b(?!\s+de\s+tecnica)/g;
+  while ((m = reHitB.exec(norm)) !== null) {
+    const pos = m.index + m[0].lastIndexOf(m[1]);
+    addResult({ type: 'allHitBonus' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+
+  // --- GENERIC ATTRIBUTES, DERIVED STATS, AND SKILLS ---
+  const targets = [
+    // Attributes
+    { re: 'forca', effect: { type: 'attr', target: 'for', raiseCap: true } },
+    { re: 'destreza', effect: { type: 'attr', target: 'des', raiseCap: true } },
+    { re: 'agilidade', effect: { type: 'attr', target: 'des', raiseCap: true } },
+    { re: 'constituicao', effect: { type: 'attr', target: 'con', raiseCap: true } },
+    { re: 'inteligencia', effect: { type: 'attr', target: 'int', raiseCap: true } },
+    { re: 'sabedoria', effect: { type: 'attr', target: 'sab', raiseCap: true } },
+    { re: 'carisma', effect: { type: 'attr', target: 'car', raiseCap: true } },
+    // Derived stats
+    { re: 'classe de armadura', effect: { type: 'derived', target: 'ca' } },
+    { re: 'defesa', effect: { type: 'derived', target: 'ca' } },
+    { re: 'pontos de vida por nivel', effect: { type: 'pvPerLevel' } },
+    { re: 'pv por nivel', effect: { type: 'pvPerLevel' } },
+    { re: 'vida por nivel', effect: { type: 'pvPerLevel' } },
+    { re: 'pontos de vida maximos', effect: { type: 'derived', target: 'pvMax' } },
+    { re: 'pontos de vida', effect: { type: 'derived', target: 'pvMax' } },
+    { re: 'vida maxima', effect: { type: 'derived', target: 'pvMax' } },
+    { re: 'maximo de energia amaldicoada', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'maximo de energia', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'pontos de energia amaldicoada', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'pontos de energia', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'energia amaldicoada', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'pontos de vigor', effect: { type: 'derived', target: 'vigorBonus' } },
+    { re: 'vigor', effect: { type: 'derived', target: 'vigorBonus' } },
+    { re: 'movimento', effect: { type: 'derived', target: 'movimento' } },
+    { re: 'deslocamento', effect: { type: 'derived', target: 'movimento' } },
+    { re: 'iniciativa', effect: { type: 'derived', target: 'iniciativa' } },
+    { re: 'atencao', effect: { type: 'derived', target: 'atencao' } },
+    { re: 'acerto de tecnica', effect: { type: 'derived', target: 'techHitBonus' } },
+    { re: 'cd de tecnica', effect: { type: 'derived', target: 'cdBonus' } },
+    { re: 'cd das suas habilidades', effect: { type: 'derived', target: 'cdBonus' } },
+    { re: 'dificuldade', effect: { type: 'derived', target: 'cdBonus' } },
+    { re: 'espacos de inventario', effect: { type: 'derived', target: 'espacosMax' } },
+    { re: 'espacos', effect: { type: 'derived', target: 'espacosMax' } },
+    { re: 'integridade da alma', effect: { type: 'derived', target: 'integridadeMax' } },
+    { re: 'integridade', effect: { type: 'derived', target: 'integridadeMax' } },
+    // Short codes
+    { re: 'ca', effect: { type: 'derived', target: 'ca' } },
+    { re: 'pv', effect: { type: 'derived', target: 'pvMax' } },
+    { re: 'pe', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'cd', effect: { type: 'derived', target: 'cdBonus' } },
+    { re: 'for', effect: { type: 'attr', target: 'for', raiseCap: true }, strictSign: true },
+    { re: 'des', effect: { type: 'attr', target: 'des', raiseCap: true }, strictSign: true },
+    { re: 'con', effect: { type: 'attr', target: 'con', raiseCap: true }, strictSign: true },
+    { re: 'int', effect: { type: 'attr', target: 'int', raiseCap: true }, strictSign: true },
+    { re: 'sab', effect: { type: 'attr', target: 'sab', raiseCap: true }, strictSign: true },
+    { re: 'car', effect: { type: 'attr', target: 'car', raiseCap: true }, strictSign: true },
+    { re: 'vida', effect: { type: 'derived', target: 'pvMax' } },
+    { re: 'energia', effect: { type: 'derived', target: 'peMax' } },
+    { re: 'alma', effect: { type: 'derived', target: 'integridadeMax' } }
+  ];
+
+  SKILLS_DEF.forEach(s => {
+    const clean = normalizePt(s.name).replace(/\([^)]*\)/g, '').trim();
+    if (clean && clean !== 'oficio') {
+      targets.push({ re: clean, effect: { type: 'skillBonus', target: s.name } });
+    }
+  });
+  targets.sort((a, b) => b.re.length - a.re.length);
+
+  const numPat = '([+-]\\s*\\d+(?:[.,]\\d+)?)';
+  const absNumPat = '(\\d+(?:[.,]\\d+)?)';
+
+  for (const t of targets) {
+    const tr = t.re.replace(/\s+/g, '\\s+');
+    const unitPat = (t.effect.target === 'movimento') ? '(?:\\s*(?:m|metros?))?' : '';
+    const notCostBefore = '(?<!custo\\s+)(?<!gasta\\s+)(?<!gastar\\s+)(?<!paga\\s+)(?<!pagar\\s+)(?<!consome\\s+)(?<!alcance\\s+)(?<!area\\s+)(?<!ate\\s+)';
+    const notDamageAfter = '(?!\\s*d\\d)';
+
+    // Pattern A: "+5 (em/de/na/no/para/a/o) [sua/seu] <stat>"
+    const reA = new RegExp(`${notCostBefore}${numPat}${unitPat}${notDamageAfter}\\s+(?:pontos?\\s+de\\s+)?(?:em|de|na|no|nas|nos|para|a|o)?\\s*(?:sua|seu|seus|suas)?\\s*(?:valor\\s+de\\s+)?\\b${tr}\\b`, 'g');
+    while ((m = reA.exec(norm)) !== null) {
+      const ctx = norm.slice(Math.max(0, m.index - 14), m.index);
+      if (/\b(custo|gasta|gastar|paga|pagar|consome|alcance|area|dano)\s*$/.test(ctx)) continue;
+      addResult(t.effect, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+    }
+
+    // Pattern B: "<stat> +5"
+    const reB = new RegExp(`\\b${tr}\\b\\s*(?:em\\s+|\\:\\s*)?${numPat}${unitPat}${notDamageAfter}(?![a-z])`, 'g');
+    while ((m = reB.exec(norm)) !== null) {
+      addResult(t.effect, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+    }
+
+    if (t.strictSign) continue;
+
+    // Pattern C: "aumenta/concede/da/ganha/recebe/soma/adiciona <stat> em 5"
+    const reC = new RegExp(`\\b(aumenta|aumentar|eleva|ganha|recebe|concede|da|adiciona|soma)\\b[^.;,]{0,24}?\\b${tr}\\b\\s+em\\s+(?:\\+\\s*)?${absNumPat}${unitPat}`, 'g');
+    while ((m = reC.exec(norm)) !== null) {
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, parseNum(m[2]), pos, m.index + m[0].length);
+    }
+
+    // Pattern D: "aumenta/concede/da/ganha/recebe em 5 <stat>"
+    const reD = new RegExp(`\\b(aumenta|aumentar|eleva|ganha|recebe|concede|da|adiciona|soma|bonus\\s+de)\\b[^.;,]{0,12}?\\bem\\s+(?:\\+\\s*)?${absNumPat}${unitPat}\\s+(?:pontos?\\s+de\\s+)?(?:em|de|na|no|a|o)?\\s*(?:sua|seu|seus|suas)?\\s*\\b${tr}\\b`, 'g');
+    while ((m = reD.exec(norm)) !== null) {
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, parseNum(m[2]), pos, m.index + m[0].length);
+    }
+
+    // Pattern E: "penalidade/reduz/diminui de -3 / em 3 ... <stat>"
+    const reE = new RegExp(`\\b(penalidade|reduz|diminui)\\b[^.;,]{0,20}?\\b(?:de|em)\\s+-?${absNumPat}${unitPat}\\s+(?:em|de|na|no|a|o)?\\s*(?:sua|seu)?\\s*\\b${tr}\\b`, 'g');
+    while ((m = reE.exec(norm)) !== null) {
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, -Math.abs(parseNum(m[2])), pos, m.index + m[0].length);
+    }
+    const reE2 = new RegExp(`\\b(reduz|diminui|reduzir)\\b[^.;,]{0,16}?\\b${tr}\\b\\s+em\\s+-?${absNumPat}${unitPat}`, 'g');
+    while ((m = reE2.exec(norm)) !== null) {
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, -Math.abs(parseNum(m[2])), pos, m.index + m[0].length);
+    }
+
+    // Pattern E3: "<stat> (é) (reduzido/diminuido/reduz/diminui) (em/de) 4"
+    const reE3 = new RegExp(`\\b${tr}\\b[^.;,]{0,22}?\\b(?:e\\s+)?(?:reduzido|diminuido|reduz|diminui)\\s+(?:em|de)\\s+${absNumPat}${unitPat}`, 'g');
+    while ((m = reE3.exec(norm)) !== null) {
+      const pos = m.index + m[0].lastIndexOf(m[1]);
+      addResult(t.effect, -Math.abs(parseNum(m[1])), pos, m.index + m[0].length);
+    }
+
+    // Pattern F: "da/concede/recebe/ganha 5 de <stat>" (and chained "e 2 de defesa")
+    const reF = new RegExp(`\\b(da|concede|recebe|ganha|fornece|bonus\\s+de)\\s+(?:um\\s+)?(?:\\+\\s*)?${absNumPat}${unitPat}\\s+(?:pontos?\\s+)?(?:de|em|na|no)\\s+(?:sua|seu)?\\s*\\b${tr}\\b`, 'g');
+    while ((m = reF.exec(norm)) !== null) {
+      if (t.effect.target === 'peMax' && /\b(gasta|custo|recupera)\b/.test(m[0])) continue;
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, parseNum(m[2]), pos, m.index + m[0].length);
+    }
+    const reF2 = new RegExp(`\\b(da|concede|recebe|ganha|fornece)\\b[^.;]{0,32}?\\be\\s+(?:\\+\\s*)?${absNumPat}${unitPat}\\s+(?:pontos?\\s+)?(?:de|em|na|no)\\s+(?:sua|seu)?\\s*\\b${tr}\\b`, 'g');
+    while ((m = reF2.exec(norm)) !== null) {
+      if (t.effect.target === 'peMax' && /\b(gasta|custo|recupera)\b/.test(m[0])) continue;
+      const pos = m.index + m[0].lastIndexOf(m[2]);
+      addResult(t.effect, parseNum(m[2]), pos, m.index + m[0].length);
+    }
+  }
+
+  return found;
+}
+
+// ---------------- CENTRALIZED DICE & COMBAT FORMULA ENGINE ----------------
+const DIE_LADDER = [4, 6, 8, 10, 12];
+
+function stepDieSides(sides, steps) {
+  let s = parseInt(sides, 10) || 4;
+  let st = parseInt(steps, 10) || 0;
+  let extraDice = 0;
+  let idx = DIE_LADDER.indexOf(s);
+  if (idx < 0) {
+    idx = DIE_LADDER.findIndex(d => d >= s);
+    if (idx < 0) idx = DIE_LADDER.length - 1;
+  }
+  idx += st;
+  if (idx >= DIE_LADDER.length) {
+    extraDice = idx - (DIE_LADDER.length - 1);
+    idx = DIE_LADDER.length - 1;
+  }
+  if (idx < 0) idx = 0;
+  return { sides: DIE_LADDER[idx], extraDice };
+}
+
+function applySingleDiceFormula(formula, opts = {}) {
+  const clean = String(formula || '').replace(/\s+/g, '');
+  if (!clean || clean === '-') return '-';
+  const extraDice = parseInt(opts.extraDice || 0, 10);
+  const dieSteps = parseInt(opts.dieSteps || 0, 10);
+  const flatBonus = parseInt(opts.flatBonus || 0, 10);
+  const extraTerms = Array.isArray(opts.extraTerms) ? opts.extraTerms.filter(Boolean) : [];
+  const minSides = parseInt(opts.minSides || 0, 10);
+
+  // Tokenize dice + flat numbers
+  const tokens = clean.match(/[+-]?[^+-]+/g);
+  if (!tokens) return clean;
+
+  let firstDieApplied = false;
+  let flatSum = flatBonus;
+  const outDice = [];
+
+  for (const tok of tokens) {
+    const sign = tok.startsWith('-') ? -1 : 1;
+    const body = tok.replace(/^[+-]/, '');
+    const dm = body.match(/^(\d+)d(\d+)$/i);
+    if (dm) {
+      let count = parseInt(dm[1], 10);
+      let sides = parseInt(dm[2], 10);
+      if (!firstDieApplied) {
+        firstDieApplied = true;
+        if (minSides && sides < minSides) sides = minSides;
+        if (dieSteps) {
+          const stepped = stepDieSides(sides, dieSteps);
+          sides = stepped.sides;
+          count += stepped.extraDice;
+        }
+        count = Math.max(1, count + extraDice);
+      }
+      outDice.push(`${sign < 0 ? '-' : (outDice.length ? '+' : '')}${count}d${sides}`);
+    } else if (/^\d+$/.test(body)) {
+      flatSum += sign * parseInt(body, 10);
+    } else {
+      // Fallback for non-standard token
+      outDice.push(tok);
+    }
+  }
+
+  for (const term of extraTerms) {
+    const ct = String(term).replace(/\s+/g, '').replace(/^\+/, '');
+    if (ct) outDice.push(`+${ct}`);
+  }
+  const diceStr = outDice.join('');
+  if (!diceStr) return flatSum ? fmtSign(flatSum) : '0';
+  return `${diceStr}${flatSum ? fmtSign(flatSum) : ''}`;
+}
+
+function applyDiceModifiers(baseFormula, opts = {}) {
+  const raw = String(baseFormula || '').trim();
+  if (!raw || raw === '-') return { primary: '-', secondary: '', display: '-' };
+  if (raw.includes('/')) {
+    const [p1, p2] = raw.split('/').map(s => s.trim());
+    const primary = applySingleDiceFormula(p1, opts);
+    const secondary = applySingleDiceFormula(p2, opts);
+    return { primary, secondary, display: `${primary} / ${secondary}` };
+  }
+  const primary = applySingleDiceFormula(raw, opts);
+  return { primary, secondary: '', display: primary };
+}
+
+function computeWeaponRoll(w, c, calc) {
+  const skName = w.skill || 'Luta';
+  const sk = calc.skills[skName];
+  const wb = calc.weaponBonuses || {};
+  const props = Array.from(new Set([...(w.cursedProps || []), ...(wb.globalWeaponProps || [])]));
+
+  // Adaptada lets the weapon use best of FOR, DES, or CON (or weapon's own attr if higher)
+  let attrKey = w.attr || 'for';
+  let attrMod = calc.attrs[attrKey]?.mod || 0;
+  if (props.includes('Adaptada')) {
+    ['for', 'des', 'con'].forEach(k => {
+      if ((calc.attrs[k]?.mod || 0) > attrMod) {
+        attrMod = calc.attrs[k].mod;
+        attrKey = k;
+      }
+    });
+  }
+
+  const wPropTokens = String(w.props || '').toUpperCase().split(/[|,\s]+/).filter(Boolean);
+  const isRanged = !!w.ranged || (w.cat || '').includes('Distância') || (w.cat || '').includes('Arremesso');
+  const isThrown = (w.cat || '').includes('Arremesso');
+  const isTwoHandOnly = wPropTokens.includes('D');
+  const isHeavy = wPropTokens.includes('P');
+  const isVersatile = String(w.dmg || '').includes('/') || wPropTokens.includes('V');
+
+  const breakdown = [];
+  let propHit = 0, propDmg = 0, propDice = 0, propCrit = 0;
+  props.forEach(p => {
+    if (p === 'Precisa') { propHit += 2; breakdown.push('Precisa: +2 acerto'); }
+    if (p === 'Fidedigna') { propDmg += 2; breakdown.push('Fidedigna: +2 dano'); }
+    if (p === 'Infalível') { propDmg += 2; breakdown.push('Infalível: +2 dano'); }
+    if (p === 'Potente') { propDice += 1; breakdown.push('Potente: +1 dado'); }
+    if (p === 'Certeira') { propCrit += 1; breakdown.push('Certeira: Crit -1'); }
+  });
+
+  let autoHit = wb.allHit || 0;
+  let autoDmg = wb.allDmg || 0;
+  let autoDice = (wb.allDice || 0) + (wb.weaponDice || 0);
+  let autoDieSteps = wb.dieSteps || 0;
+
+  const gMap = wb.groups || {};
+  const gDice = wb.groupDice || {};
+  const gSteps = wb.groupDieSteps || {};
+  const tSteps = wb.typeDieSteps || {};
+  if (w.group && gMap[w.group]) { autoHit += gMap[w.group].hit || 0; autoDmg += gMap[w.group].dmg || 0; }
+  if (isThrown && gMap.arremesso) { autoHit += gMap.arremesso.hit || 0; autoDmg += gMap.arremesso.dmg || 0; }
+  if ((w.cat || '').includes('Distância') && gMap.distancia) { autoHit += gMap.distancia.hit || 0; autoDmg += gMap.distancia.dmg || 0; }
+
+  if (w.group && gDice[w.group]) { autoDice += gDice[w.group]; breakdown.push(`${w.group}: ${fmtSign(gDice[w.group])} dado(s)`); }
+  if (isThrown && gDice.arremesso) { autoDice += gDice.arremesso; breakdown.push(`Arremesso: ${fmtSign(gDice.arremesso)} dado(s)`); }
+  if (w.group && gSteps[w.group]) { autoDieSteps += gSteps[w.group]; breakdown.push(`${w.group}: ${fmtSign(gSteps[w.group])} passo`); }
+  if (isThrown && gSteps.arremesso) { autoDieSteps += gSteps.arremesso; breakdown.push(`Arremesso: ${fmtSign(gSteps.arremesso)} passo`); }
+  const wTypeLow = String(w.type || '').toLowerCase();
+  Object.entries(tSteps).forEach(([tpName, st]) => {
+    if (st && wTypeLow.includes(String(tpName).toLowerCase())) {
+      autoDieSteps += st;
+      breakdown.push(`${tpName}: ${fmtSign(st)} passo`);
+    }
+  });
+
+  // Combat Styles: Duelista (1M melee) & Massivo (2M / Pesada)
+  let primaryStyleDmg = 0;
+  let secondaryStyleDmg = 0;
+  if (wb.duelistBonus > 0 && !isRanged && !isTwoHandOnly) {
+    autoHit += wb.duelistBonus;
+    primaryStyleDmg += wb.duelistBonus;
+    breakdown.push(`Estilo do Duelista (1M): +${wb.duelistBonus} acerto/dano`);
+  }
+  if (wb.massiveDmg > 0) {
+    if (isHeavy || isTwoHandOnly) {
+      primaryStyleDmg += wb.massiveDmg;
+      breakdown.push(`Estilo Massivo: +${wb.massiveDmg} dano`);
+    } else if (isVersatile) {
+      secondaryStyleDmg += wb.massiveDmg;
+      breakdown.push(`Estilo Massivo (2M): +${wb.massiveDmg} dano`);
+    }
+  }
+
+  const isUnarmed = String(w.dmg || '').startsWith('Desarmado') || w.group === 'Pugilato';
+  let baseDmg = String(w.dmg || '1d4').trim();
+  let extraUnarmedFlat = 0;
+  let minSides = 0;
+  if (isUnarmed) {
+    autoDice += wb.unarmedDice || 0;
+    extraUnarmedFlat += wb.unarmedFlat || 0;
+    minSides = wb.unarmedDieMin || 0;
+    if (wb.unarmedCritBonus) { propCrit += wb.unarmedCritBonus; breakdown.push(`Crit Desarmado: -${wb.unarmedCritBonus}`); }
+  }
+  if (baseDmg.startsWith('Desarmado')) {
+    const plus = baseDmg.includes('+') ? parseInt(baseDmg.split('+')[1] || '0', 10) : 0;
+    extraUnarmedFlat += plus;
+    const lutLv = calc.specLevels?.['Lutador'] || 0;
+    if (lutLv >= 1) {
+      const uLv = calc.level || lutLv;
+      baseDmg = uLv >= 17 ? '2d8' : uLv >= 13 ? '2d6' : uLv >= 9 ? '1d10' : uLv >= 5 ? '1d8' : '1d6';
+    } else {
+      baseDmg = '1d4';
+    }
+    // Treino de Luta upgrades (etapas 1, 3, 4)
+    const tl = c.trainings?.luta || [];
+    const curSides = parseInt((baseDmg.match(/d(\d+)/) || [])[1] || '4', 10);
+    if (tl[0]) {
+      if (Math.max(curSides, minSides) >= 4) extraUnarmedFlat += 1;
+      else minSides = Math.max(minSides, 4);
+    }
+    if (tl[2]) {
+      if (Math.max(curSides, minSides) >= 6) extraUnarmedFlat += 2;
+      else minSides = Math.max(minSides, 6);
+    }
+    if (tl[3]) {
+      if (Math.max(curSides, minSides) >= 8) extraUnarmedFlat += 2;
+      else minSides = Math.max(minSides, 8);
+    }
+  }
+
+  const customHit = parseInt(w.customBonusHit || 0, 10);
+  const customDmg = parseInt(w.customBonusDmg || 0, 10);
+  const customDice = parseInt(w.customBonusDice || 0, 10);
+
+  if (autoDice) breakdown.push(`Auto/Efeitos: ${fmtSign(autoDice)} dado(s)`);
+  if (customDice) breakdown.push(`Arma Manual: ${fmtSign(customDice)} dado(s)`);
+  if (autoDmg) breakdown.push(`Auto Dano: ${fmtSign(autoDmg)}`);
+  if (autoDieSteps) breakdown.push(`Passo de Dado: ${fmtSign(autoDieSteps)}`);
+  if (wb.extraDiceTerms?.length) breakdown.push(`Extra: +${wb.extraDiceTerms.join(' +')}`);
+
+  const hitBonus = (w.hasMaestria !== false && sk ? sk.total : attrMod) + propHit + autoHit + customHit;
+  const baseDmgMod = attrMod + propDmg + autoDmg + extraUnarmedFlat + customDmg;
+  const crit = clamp((parseInt(w.crit || 20, 10)) - propCrit - (wb.critBonus || 0), 1, 20);
+
+  const commonOpts = {
+    extraDice: propDice + autoDice + customDice,
+    dieSteps: autoDieSteps,
+    extraTerms: wb.extraDiceTerms || [],
+    minSides
+  };
+  let autoRes;
+  if (baseDmg.includes('/')) {
+    const [p1, p2] = baseDmg.split('/').map(s => s.trim());
+    const primary = applySingleDiceFormula(p1, { ...commonOpts, flatBonus: baseDmgMod + primaryStyleDmg });
+    const secondary = applySingleDiceFormula(p2, { ...commonOpts, flatBonus: baseDmgMod + secondaryStyleDmg });
+    autoRes = { primary, secondary, display: `${primary} / ${secondary}` };
+  } else {
+    const primary = baseDmg === '-' ? '-' : applySingleDiceFormula(baseDmg, { ...commonOpts, flatBonus: baseDmgMod + primaryStyleDmg });
+    autoRes = { primary, secondary: '', display: primary };
+  }
+
+  const manual = String(w.manualDmgOverride || '').trim();
+  const isManual = manual.length > 0;
+  return {
+    hitBonus,
+    dmgFormula: isManual ? manual : autoRes.primary,
+    secondaryDmgFormula: isManual ? '' : autoRes.secondary,
+    displayDmg: isManual ? manual : autoRes.display,
+    autoDmgFormula: autoRes.display,
+    crit,
+    attrKey,
+    isManual,
+    breakdown
+  };
+}
+
+function computeTechSkillDamage(sk, c, calc) {
+  const base = String(sk.dmg || '').trim();
+  const manual = String(sk.manualDmgOverride || '').trim();
+  const wb = calc.weaponBonuses || {};
+  const breakdown = [];
+
+  if (!base && !manual) {
+    return { dmgFormula: '', autoDmgFormula: '', isManual: false, breakdown: [] };
+  }
+  const lv = parseInt(sk.level || 0, 10);
+  const isDamageSkill = /dano|marcial|m[áa]xima/i.test(sk.type || '') || (/\d+d\d+/.test(base) && !/cura/i.test(sk.type || ''));
+  let flatBonus = isDamageSkill ? ((wb.allDmg || 0) + (wb.techDmgFlat || 0)) : 0;
+  let extraDice = isDamageSkill ? (wb.techDmgDice || 0) : 0;
+  const dieSteps = isDamageSkill ? (wb.dieSteps || 0) : 0;
+  const extraTerms = isDamageSkill ? (wb.extraDiceTerms || []) : [];
+
+  // Especialista em Técnica: Conjuração Aprimorada & Foco: Destruição
+  const tecLv = calc.specLevels?.['Especialista em Técnica'] || 0;
+  if (isDamageSkill && tecLv >= 1 && lv >= 1 && /\d+d\d+/.test(base)) {
+    const kAttr = c.technique?.keyAttr || 'int';
+    const mod = Math.max(0, calc.attrs[kAttr]?.mod || 0);
+    let conj = 0;
+    if (lv <= 2) conj = mod;
+    else if (lv === 3) conj = 2 * mod;
+    else if (lv === 4) conj = 2 * mod + calc.level;
+    else if (lv >= 5) conj = 2 * mod + 2 * calc.level;
+    if (conj) { flatBonus += conj; breakdown.push(`Conjuração Aprimorada: +${conj}`); }
+    if (tecLv >= 10 && c.originChoices?.focoAmaldicoado === 'Destruição') {
+      const dm = base.match(/^(\d+)d\d+/i);
+      const diceCnt = (dm ? parseInt(dm[1], 10) : 0) + Math.max(0, extraDice);
+      const destr = calc.maestria + diceCnt;
+      flatBonus += destr;
+      breakdown.push(`Foco (Destruição): +${destr}`);
+    }
+  }
+  if (extraDice) breakdown.push(`Bônus de Dados: ${fmtSign(extraDice)}`);
+  if (dieSteps) breakdown.push(`Passo de Dado: ${fmtSign(dieSteps)}`);
+  if (wb.allDmg && isDamageSkill) breakdown.push(`Bônus Dano: ${fmtSign(wb.allDmg)}`);
+  if (wb.techDmgFlat && isDamageSkill) breakdown.push(`Bônus Dano Téc.: ${fmtSign(wb.techDmgFlat)}`);
+  if (extraTerms.length) breakdown.push(`Extra: +${extraTerms.join(' +')}`);
+
+  const autoRes = base ? applyDiceModifiers(base, { extraDice, dieSteps, flatBonus, extraTerms }) : { primary: '', display: '' };
+  const isManual = manual.length > 0;
+  return {
+    dmgFormula: isManual ? manual : autoRes.primary,
+    autoDmgFormula: autoRes.display,
+    isManual,
+    breakdown
+  };
+}
+
+// ---------------- SHIKIGAMI / INVOCATION AUTOMATION ENGINE ----------------
+const SHIKI_GRADES = {
+  '4º Grau': { idx: 1, pts: 10, maxAttr: 16, pvBase: 5, mult: 2, cost: 2 },
+  '3º Grau': { idx: 2, pts: 15, maxAttr: 20, pvBase: 10, mult: 3, cost: 4 },
+  '2º Grau': { idx: 3, pts: 20, maxAttr: 24, pvBase: 15, mult: 4, cost: 6 },
+  '1º Grau': { idx: 4, pts: 30, maxAttr: 26, pvBase: 20, mult: 5, cost: 8 },
+  'Grau Especial': { idx: 5, pts: 40, maxAttr: 30, pvBase: 30, mult: 6, cost: 12 }
+};
+
+function resolveItemEffects(kind, item, charSpec, shikiGrade = null) {
+  if (!item) return [];
+  if (item.customEffectsOverride && Array.isArray(item.effects)) {
+    return item.effects.map(ef => ({ ...ef }));
+  }
+  if (Array.isArray(item.effects) && item.effects.length > 0) {
+    return item.effects.map(ef => ({ ...ef }));
+  }
+  let catEffects = null;
+  if (kind === 'talent') {
+    const def = (window.CATALOG?.talents || []).find(x => x.name === item.name);
+    catEffects = def?.auto?.effects || null;
+  } else if (kind === 'specAbility') {
+    const allSpecs = window.CATALOG?.specAbilities || {};
+    let def = (item.spec && allSpecs[item.spec] || []).find(x => x.name === item.name);
+    if (!def) def = (allSpecs[charSpec] || []).find(x => x.name === item.name);
+    if (!def) {
+      for (const arr of Object.values(allSpecs)) {
+        def = (arr || []).find(x => x.name === item.name);
+        if (def) break;
+      }
+    }
+    catEffects = def?.effects || null;
+  } else if (kind === 'aptitude') {
+    const def = (window.CATALOG?.aptitudes || []).find(x => x.name === item.name);
+    catEffects = def?.auto?.effects || null;
+  } else if (kind === 'item') {
+    const def = (window.CATALOG?.specialItems || []).find(x => x.name === item.name);
+    catEffects = def?.effects || null;
+  } else if (kind === 'anatomy') {
+    const def = (window.CATALOG?.anatomies || []).find(x => x.name === item.name);
+    catEffects = def?.effects || null;
+  } else if (kind === 'dadiva') {
+    const def = (window.CATALOG?.dadivas || []).find(x => x.name === item.name);
+    catEffects = def?.effects || null;
+  } else if (kind === 'techSkill') {
+    if (Array.isArray(item.effects)) return item.effects.map(ef => ({ ...ef }));
+    return parsePortugueseModifiers(item.desc || '');
+  } else if (kind === 'shikiFeature') {
+    const def = (window.CATALOG?.shikigamiFeatures || []).find(x => x.name === item.name);
+    if (def?.gradeScale && shikiGrade) {
+      const gIdx = Math.max(0, Math.min(4, (SHIKI_GRADES[shikiGrade]?.idx || 1) - 1));
+      const val = def.gradeScale.values[gIdx];
+      if (def.gradeScale.type === 'critDice') return [];
+      return [{ type: def.gradeScale.type, target: def.gradeScale.target, value: val }];
+    }
+    return parsePortugueseModifiers(item.desc || '');
+  } else if (kind === 'shikiAction') {
+    if (Array.isArray(item.effects)) return item.effects.map(ef => ({ ...ef }));
+    return parsePortugueseModifiers(item.desc || '');
+  } else if (kind === 'kit') {
+    if (Array.isArray(item.effects)) return item.effects.map(ef => ({ ...ef }));
+    if (item.isCustom && item.desc) return parsePortugueseModifiers(item.desc);
+    return [];
+  }
+  if (catEffects) {
+    return catEffects
+      .filter(ef => ef.type !== 'note')
+      .map(ef => {
+        const r = { ...ef };
+        if (r.target === '$choice') r.target = item.choice || (r.type === 'attr' ? 'for' : r.type === 'aptitudeLevel' ? 'energia' : 'Percepção');
+        if (r.target === '$choice1') r.target = item.choice || 'for';
+        if (r.target === '$choice2') r.target = item.choice2 || 'des';
+        if (r.target === '$choice3') r.target = item.choice3 || 'con';
+        return r;
+      });
+  }
+  if (Array.isArray(item.effects)) return [];
+  if (item.isCustom && !Array.isArray(item.effects) && item.desc) {
+    return parsePortugueseModifiers(item.desc);
+  }
+  return [];
+}
+
+function formatEffectBadge(eff) {
+  if (!eff || !eff.type || eff.type === 'note') return '';
+  const sign = (v) => (v >= 0 ? `+${v}` : `${v}`);
+  const labels = {
+    ca: 'CA', pvMax: 'PV', peMax: 'PE', vigorBonus: 'Vigor',
+    movimento: 'm Mov.', iniciativa: 'Inic.', atencao: 'Atenção',
+    cdBonus: 'CD', techHitBonus: 'Acerto Téc.', espacosMax: 'Espaços',
+    integridadeMax: 'Alma', rd: 'RD'
+  };
+  switch (eff.type) {
+    case 'attr': return `${sign(eff.value)} ${String(eff.target || '').toUpperCase()}`;
+    case 'derived': return `${sign(eff.value)} ${labels[eff.target] || eff.target}`;
+    case 'pvPerLevel': return `${sign(eff.value)} PV/nív`;
+    case 'peMultiplier': return `×${eff.value} PE`;
+    case 'skillBonus': return `${sign(eff.value)} ${eff.target}`;
+    case 'skillAddMaestria': return `+Maestria ${eff.target}`;
+    case 'skillAddHalfLevel': return `+½ Nív. Pers. ${eff.target}`;
+    case 'skillAddLevel': return `+Nív. Pers. ${eff.target}`;
+    case 'skillGrantMaestria': return `Maestria: ${eff.target}`;
+    case 'skillGrantEspecialista': return `Esp.: ${eff.target}`;
+    case 'skillUpgrade': return `Up: ${eff.target}`;
+    case 'skillUpgradeAndAttr': return `+${eff.value} & Up: ${eff.target}`;
+    case 'skillDoubleMaestria': return `2× Maestria: ${eff.target}`;
+    case 'aptitudeLevel': return `${sign(eff.value)} Apt. ${eff.target}`;
+    case 'dualWieldCA': return `+${eff.value || 1} CA (2 armas)`;
+    case 'caAddMaestriaIfMartial': return `+Maestria CA`;
+    case 'caAddAttrLimitedByLevel': return `+${String(eff.target || '').toUpperCase()} CA (máx Nív. Pers.)`;
+    case 'weaponGroupBonus': return `${eff.hit ? sign(eff.hit) + ' hit ' : ''}${eff.dmg ? sign(eff.dmg) + ' dano' : ''} (${eff.group})`;
+    case 'weaponAllBonus': return `${sign(eff.hit || 0)} hit / ${sign(eff.dmg || 0)} dano`;
+    case 'dmgDice': return `${sign(eff.value)} Dado(s) Dano`;
+    case 'weaponDice': return `${sign(eff.value)} Dado(s) Arma`;
+    case 'techDmgDice': return `${sign(eff.value)} Dado(s) Téc.`;
+    case 'techDmgFlat': return `${sign(eff.value)} Dano Téc.`;
+    case 'unarmedDice': return `${sign(eff.value)} Dado(s) Punho`;
+    case 'dmgDieStep': return `${sign(eff.value)} Passo Dado`;
+    case 'extraDmgDice': return `+${eff.value} Dano`;
+    case 'allDmgBonus': return `${sign(eff.value)} Dano`;
+    case 'allHitBonus': return `${sign(eff.value)} Acerto`;
+    case 'critBonus': return `Crit ${eff.value >= 0 ? '-' + eff.value : '+' + Math.abs(eff.value)}`;
+    case 'techHitScale4': return `+${eff.base || 2}+ (Nív. Pers./4) Acerto Téc.`;
+    case 'skillBonusScale4': return `+${eff.base || 2}+ (Nív. Pers./4) ${eff.target}`;
+    case 'allSkillsLevel10': return `+${eff.low}/${eff.high} (Nív. Pers. 10) Perícias`;
+    case 'allSkills': return `${sign(eff.value)} Perícias`;
+    case 'combatStyle': return eff.target;
+    case 'clanSkillsUpgrade': return 'Up Perícias Clã';
+    case 'maxTechSkills': return `${sign(eff.value)} Máx. Hab.`;
+    case 'maxTechSkillsHalfMaestria': return `+⌊M/2⌋ Máx. Hab.`;
+    case 'addLevelDerived': return `+Nív. Pers. ${labels[eff.target] || eff.target}`;
+    case 'addHalfLevelDerived': return `+½ Nív. Pers. ${labels[eff.target] || eff.target}`;
+    case 'addSpecLevelDerived': return `+Nív. ${eff.spec || 'Classe'} ${labels[eff.target] || eff.target}`;
+    case 'addHalfSpecLevelDerived': return `+½ Nív. ${eff.spec || 'Classe'} ${labels[eff.target] || eff.target}`;
+    case 'derivedLevel10': return `+${eff.low}/${eff.high} (Nív. Pers. 10) ${labels[eff.target] || eff.target}`;
+    case 'extraCombatStyleSlot': return `+${eff.value || 1} Estilo de Combate`;
+    case 'extraFundamentoSlot': return `+${eff.low || 1}/${eff.high || 2} (Nív. Pers. 12) Fundamento(s)`;
+    case 'extraDadivaSlot': return `+${eff.value || 1} Dádiva(s) do Céu`;
+    case 'infinitoScale': return `Infinito (+2..+10 CA/RD Nív. Pers.)`;
+    case 'unarmedFlatAddMaestria': return `+Maestria dano desarm.`;
+    case 'unarmedCritBonus': return `Crit desarm. -${eff.value || 1}`;
+    case 'critBonusSetMin': return `Crit -${eff.value || 2}`;
+    case 'weaponGroupDice': return `${sign(eff.value || 1)} dado(s) (${eff.group})`;
+    case 'weaponGroupDieStep': return `${sign(eff.value || 1)} passo (${eff.group})`;
+    case 'weaponTypeDieStep': return `${sign(eff.value || 1)} passo (${eff.target})`;
+    case 'globalWeaponProp': return `Global: ${eff.target}`;
+    case 'caAddAttrMod': return `+${String(eff.target || '').toUpperCase()} CA`;
+    case 'pvAddSpecLevel': return `+Nív. ${eff.spec || 'Classe'} PV`;
+    case 'pvAddAttrTotal': return `+Valor ${String(eff.target || '').toUpperCase()} PV`;
+    case 'rdAddAttrMod': return `+${String(eff.target || '').toUpperCase()} RD`;
+    case 'iniciativaAddAttrMod': return `+${String(eff.target || '').toUpperCase()} Inic.`;
+    case 'skillAddAttrMod': return `+${String(eff.attr || '').toUpperCase()} ${eff.target}`;
+    case 'sentidosAgucados': return `+½${String(eff.target || '').toUpperCase()} Atenç./Perc.`;
+    case 'pvReplaceConAttrCap4': return `PV: ${String(eff.target || '').toUpperCase()} (máx +4)`;
+    case 'shieldCAToTR': return `CA Escudo → Fort./Refl.`;
+    default: return '';
+  }
+}
+
+function computeShikigami(sh, charCalc) {
+  const grade = sh.grade || '4º Grau';
+  const g = SHIKI_GRADES[grade] || SHIKI_GRADES['4º Grau'];
+  const halfLevel = charCalc?.halfLevel || 0;
+  const maestria = charCalc?.maestria || 2;
+
+  const attrs = {};
+  ATTRS.forEach(a => {
+    const base = parseInt(sh.attrs?.[a.key] ?? 8, 10);
+    attrs[a.key] = { key: a.key, short: a.short, name: a.name, base, autoBonus: 0, total: base, mod: calcMod(base), sources: [`Base: ${base}`] };
+  });
+
+  const derived = { pvMax: 0, ca: 0, mov: 0, rd: 0, atencao: 0, iniciativa: 0 };
+  const combat = {
+    hit: parseInt(sh.customBonusHit || 0, 10),
+    dmg: parseInt(sh.customBonusDmg || 0, 10),
+    dice: parseInt(sh.customBonusDice || 0, 10),
+    dieSteps: 0,
+    critBonus: 0,
+    extraDiceTerms: [],
+    sources: []
+  };
+  const skillAuto = {};
+  let allSkillsMod = 0;
+
+  function applyShEffect(ef, src) {
+    if (!ef || !ef.type) return;
+    if (ef.type === 'attr' && attrs[ef.target]) {
+      attrs[ef.target].autoBonus += Number(ef.value) || 0;
+      attrs[ef.target].sources.push(`${src}: ${fmtSign(ef.value)}`);
+    } else if (ef.type === 'derived') {
+      if (ef.target === 'pvMax') derived.pvMax += Number(ef.value) || 0;
+      else if (ef.target === 'ca') derived.ca += Number(ef.value) || 0;
+      else if (ef.target === 'movimento') derived.mov += Number(ef.value) || 0;
+      else if (ef.target === 'rd') derived.rd += Number(ef.value) || 0;
+      else if (ef.target === 'atencao') derived.atencao += Number(ef.value) || 0;
+      else if (ef.target === 'iniciativa') derived.iniciativa += Number(ef.value) || 0;
+    } else if (ef.type === 'dmgDice' || ef.type === 'weaponDice' || ef.type === 'techDmgDice' || ef.type === 'unarmedDice') {
+      combat.dice += Number(ef.value) || 0;
+      combat.sources.push(`${src}: ${fmtSign(ef.value)} dado(s)`);
+    } else if (ef.type === 'dmgDieStep') {
+      combat.dieSteps += Number(ef.value) || 0;
+      combat.sources.push(`${src}: ${fmtSign(ef.value)} passo`);
+    } else if (ef.type === 'extraDmgDice' && ef.value) {
+      combat.extraDiceTerms.push(ef.value);
+      combat.sources.push(`${src}: +${ef.value}`);
+    } else if (ef.type === 'allDmgBonus') {
+      combat.dmg += Number(ef.value) || 0;
+      combat.sources.push(`${src}: ${fmtSign(ef.value)} dano`);
+    } else if (ef.type === 'allHitBonus') {
+      combat.hit += Number(ef.value) || 0;
+      combat.sources.push(`${src}: ${fmtSign(ef.value)} acerto`);
+    } else if (ef.type === 'critBonus') {
+      combat.critBonus += Number(ef.value) || 0;
+    } else if (ef.type === 'skillBonus' && ef.target) {
+      skillAuto[ef.target] = (skillAuto[ef.target] || 0) + (Number(ef.value) || 0);
+    } else if (ef.type === 'allSkills') {
+      allSkillsMod += Number(ef.value) || 0;
+    }
+  }
+
+  (sh.featuresList || []).forEach(f => {
+    if (f.active === false) return;
+    const effs = resolveItemEffects('shikiFeature', f, '', grade);
+    effs.forEach(ef => applyShEffect(ef, f.name));
+  });
+  (sh.actionsList || []).forEach(act => {
+    if (act.active === false) return;
+    const effs = resolveItemEffects('shikiAction', act, '', grade);
+    effs.forEach(ef => applyShEffect(ef, act.name));
+  });
+
+  ATTRS.forEach(a => {
+    attrs[a.key].total = Math.max(1, attrs[a.key].base + attrs[a.key].autoBonus);
+    attrs[a.key].mod = calcMod(attrs[a.key].total);
+  });
+
+  const rawPV = g.pvBase + attrs.con.total * g.mult;
+  const pvMax = Math.max(5, Math.round(rawPV / 5) * 5) + parseInt(sh.pvBonus || 0, 10) + derived.pvMax;
+  const caAttr = sh.caAttr || 'des';
+  const ca = 10 + Math.floor(attrs[caAttr].total / 2) + g.idx + parseInt(sh.caBonus || 0, 10) + derived.ca;
+  const movAttr = sh.movAttr || 'des';
+  const mov = Math.max(0, 6 + 1.5 * attrs[movAttr].mod + parseFloat(sh.movBonus || 0) + derived.mov);
+  const rd = parseInt(sh.rdBonus || 0, 10) + derived.rd;
+  const cost = Math.max(0, g.cost + parseInt(sh.extraCost || 0, 10));
+  const spentPts = ATTRS.reduce((acc, a) => acc + (attrs[a.key].base - 8), 0);
+
+  const ownedSkills = Array.isArray(sh.skills) ? sh.skills : [];
+  const skills = {};
+  SKILLS_DEF.forEach(s => {
+    const trained = ownedSkills.includes(s.name);
+    const total = attrs[s.attr].mod + halfLevel + (trained ? maestria : 0) + (skillAuto[s.name] || 0) + allSkillsMod;
+    skills[s.name] = { name: s.name, attr: s.attr, trained, total };
+  });
+
+  const actionsComputed = (sh.actionsList || []).map(act => {
+    const aKey = act.attr || (attrs.for.total >= attrs.des.total ? 'for' : 'des');
+    const aMod = attrs[aKey]?.mod || 0;
+    const skName = act.skill || 'Luta';
+    const hitBase = skills[skName] ? skills[skName].total : (aMod + halfLevel + maestria);
+    const hitBonus = hitBase + combat.hit + parseInt(act.customBonusHit || 0, 10);
+    const baseDmg = String(act.dmg || '').trim();
+    const isHeal = /cura|regen/i.test(act.dmgType || '') || /cur|regen/i.test(act.name || '');
+    const flatAdd = isHeal ? parseInt(act.customBonusDmg || 0, 10) : (aMod + combat.dmg + parseInt(act.customBonusDmg || 0, 10));
+    const autoRes = baseDmg
+      ? applyDiceModifiers(baseDmg, {
+          extraDice: (isHeal ? 0 : combat.dice) + parseInt(act.customBonusDice || 0, 10),
+          dieSteps: isHeal ? 0 : combat.dieSteps,
+          flatBonus: (isHeal && baseDmg.includes('+')) ? 0 : flatAdd,
+          extraTerms: isHeal ? [] : combat.extraDiceTerms
+        })
+      : { primary: '', display: '' };
+    const manual = String(act.manualDmgOverride || '').trim();
+    return {
+      hitBonus,
+      dmgFormula: manual || autoRes.primary,
+      autoDmgFormula: autoRes.display,
+      isManual: manual.length > 0,
+      crit: clamp((parseInt(act.crit || 20, 10)) - combat.critBonus, 1, 20),
+      attrKey: aKey
+    };
+  });
+
+  return {
+    grade, attrs, pvMax, ca, caAttr, mov, movAttr, rd, cost,
+    spentPts, ptsBudget: g.pts, maxAttrRef: g.maxAttr,
+    combat, skills, actionsComputed
+  };
+}
+
+function computeSheet(c) {
+  const specDef = SPECS[c.spec] || SPECS['Lutador'];
+  const specLevels = {};
+  const mcList = Array.isArray(c.multiclass) ? c.multiclass.filter(m => m && SPECS[m.spec]) : [];
+  let level;
+  if (mcList.length > 0) {
+    const pLv = Math.max(1, parseInt(c.primarySpecLevel || c.level || 1, 10));
+    specLevels[c.spec] = pLv;
+    mcList.forEach(mc => {
+      const mLv = Math.max(1, parseInt(mc.level || 1, 10));
+      specLevels[mc.spec] = (specLevels[mc.spec] || 0) + mLv;
+    });
+    level = clamp(Object.values(specLevels).reduce((a, b) => a + b, 0), 1, 40);
+  } else {
+    level = clamp(parseInt(c.level || 1, 10), 1, 40);
+    specLevels[c.spec] = level;
+  }
+  const ownedSpecs = Object.keys(specLevels);
+  const maestria = getMaestria(level);
+  const halfLevel = Math.floor(level / 2);
+  const isRestringido = (c.spec === 'Restringido' && mcList.length === 0)
+    || (c.origin === 'Restringido' && ownedSpecs.every(s => s === 'Restringido'));
+
+  // Non-blocking informational notices only (user can always customize freely!)
+  const alerts = [];
+
+  // 1. Attribute Calculations & Sources
+  const attrs = {};
+  ATTRS.forEach(a => {
+    const base = parseInt(c.baseAttrs?.[a.key] ?? 10, 10);
+    const lvUp = parseInt(c.levelAttrUps?.[a.key] || 0, 10);
+    attrs[a.key] = {
+      key: a.key,
+      name: a.name,
+      short: a.short,
+      base,
+      originBonus: 0,
+      levelBonus: lvUp,
+      autoBonus: 0,
+      manualBonus: parseInt(c.manualAttrBonus?.[a.key] || 0, 10),
+      cap: 20,
+      hardMaxCap: 99,
+      sources: [`Base: ${base}`]
+    };
+    if (lvUp) attrs[a.key].sources.push(`Nível: ${fmtSign(lvUp)}`);
+  });
+
+  // Level Attribute Ups Budget (p. 52: +2 every 4 levels — informational reference only)
+  const levelAttrBudget = Math.floor(level / 4) * 2;
+  const levelAttrSpent = ATTRS.reduce((acc, a) => acc + Math.max(0, parseInt(c.levelAttrUps?.[a.key] || 0, 10)), 0);
+
+  // Origin attribute bonuses
+  const oc = c.originChoices || {};
+  if (c.origin === 'Inato' || c.origin === 'Derivado' || c.origin === 'Feto Amaldiçoado Híbrido') {
+    const p2 = oc.attrPlus2 || 'int';
+    const p1 = oc.attrPlus1 || 'des';
+    attrs[p2].originBonus += 2;
+    attrs[p2].sources.push(`Origem (${c.origin}): +2`);
+    if (p1 !== p2) {
+      attrs[p1].originBonus += 1;
+      attrs[p1].sources.push(`Origem (${c.origin}): +1`);
+    }
+  } else if (c.origin === 'Herdado') {
+    const clanDef = CLANS[c.clan];
+    if (clanDef) {
+      if (clanDef.attrPair) {
+        const p2 = clanDef.attrPair.includes(oc.attrPlus2) ? oc.attrPlus2 : clanDef.attrPair[0];
+        const p1 = clanDef.attrPair.find(x => x !== p2);
+        attrs[p2].originBonus += 2;
+        attrs[p2].sources.push(`${c.clan}: +2`);
+        attrs[p1].originBonus += 1;
+        attrs[p1].sources.push(`${c.clan}: +1`);
+      } else {
+        const p2 = oc.attrPlus2 || 'for';
+        const p1 = oc.attrPlus1 || 'des';
+        attrs[p2].originBonus += 2;
+        attrs[p2].sources.push(`${c.clan}: +2`);
+        if (p1 !== p2) {
+          attrs[p1].originBonus += 1;
+          attrs[p1].sources.push(`${c.clan}: +1`);
+        }
+      }
+    }
+  } else if (c.origin === 'Restringido') {
+    ['for', 'des', 'con'].forEach(k => {
+      const extra = parseInt(oc.restringidoPlus?.[k] || 0, 10);
+      attrs[k].originBonus += 1 + extra;
+      attrs[k].sources.push(`Restringido: +${1 + extra}`);
+      attrs[k].cap = 26;
+    });
+  } else if (c.origin === 'Sem Técnica') {
+    ATTRS.forEach(a => {
+      const v = parseInt(oc.pick4?.[a.key] || 0, 10);
+      if (v) {
+        attrs[a.key].originBonus += v;
+        attrs[a.key].sources.push(`Sem Técnica: +${v}`);
+      }
+    });
+  } else if (c.origin === 'Corpo Amaldiçoado Mutante') {
+    ATTRS.forEach(a => {
+      const v = parseInt(oc.pick2?.[a.key] || 0, 10);
+      if (v) {
+        attrs[a.key].originBonus += v;
+        attrs[a.key].sources.push(`Corpo Mutante: +${v}`);
+      }
+    });
+  }
+
+  // Derivado cap increases every 4 levels
+  if (c.origin === 'Derivado' && Array.isArray(oc.derivadoCapUps)) {
+    oc.derivadoCapUps.forEach(k => {
+      if (attrs[k]) {
+        attrs[k].cap = Math.min(30, attrs[k].cap + 2);
+      }
+    });
+  }
+
+  // Accumulators for derived stats
+  const derived = {
+    ca: 0,
+    iniciativa: 0,
+    atencao: 0,
+    movimento: 9,
+    pvMax: 0,
+    pvPerLevel: 0,
+    peMax: 0,
+    peMultiplier: 1,
+    vigorBonus: 0,
+    integridadeMax: 100,
+    espacosMax: 0,
+    cdBonus: 0,
+    techHitBonus: 0,
+    extraHitDice: 0,
+    maxTechSkills: 0,
+    maxTechSkillsHalfMaestria: 0,
+    extraSkillCost: 0,
+    rd: 0
+  };
+  const derivedSources = {
+    ca: [], iniciativa: [], atencao: [], movimento: ['Base: 9m'],
+    pvMax: [], peMax: [], integridadeMax: ['Base: 100'], espacosMax: [], cdBonus: [], rd: []
+  };
+  const weaponBonuses = {
+    allHit: 0,
+    allDmg: 0,
+    allDice: 0,
+    weaponDice: 0,
+    techDmgDice: 0,
+    techDmgFlat: 0,
+    unarmedDice: 0,
+    unarmedFlat: 0,
+    unarmedDieMin: 0,
+    unarmedCritBonus: 0,
+    dieSteps: 0,
+    critBonus: 0,
+    critBonusMin: 0,
+    duelistBonus: 0,
+    massiveDmg: 0,
+    extraDiceTerms: [],
+    globalWeaponProps: [],
+    groups: {}, // group -> { hit, dmg }
+    groupDice: {},
+    groupDieSteps: {},
+    typeDieSteps: {},
+    sources: []
+  };
+  let extraCombatStyleSlots = 0;
+  let extraFundamentoSlots = 0;
+  let extraDadivaSlots = 0;
+  const postAttrHooks = [];
+
+  const combatStylesActive = new Set();
+  if (ownedSpecs.includes('Especialista em Combate')) {
+    const csArr = Array.isArray(oc.combatStyles) && oc.combatStyles.length
+      ? oc.combatStyles
+      : (oc.combatStyle ? [oc.combatStyle] : []);
+    csArr.forEach(st => { if (st) combatStylesActive.add(st); });
+  }
+
+  if (c.origin === 'Restringido') {
+    derived.movimento += 3;
+    derivedSources.movimento.push('Origem Restringido: +3m');
+  }
+
+  const skillAuto = {};
+  const skillForcedState = {}; // 'maestria' | 'especialista'
+  SKILLS_DEF.forEach(s => { skillAuto[s.name] = { bonus: 0, sources: [], doubleMaestria: false }; });
+
+  const aptLevels = {
+    energia: parseInt(c.aptitudeLevels?.energia || 0, 10),
+    controle: parseInt(c.aptitudeLevels?.controle || 0, 10),
+    barreira: parseInt(c.aptitudeLevels?.barreira || 0, 10),
+    dominio: parseInt(c.aptitudeLevels?.dominio || 0, 10),
+    reversa: parseInt(c.aptitudeLevels?.reversa || 0, 10)
+  };
+  const aptSources = { energia: [], controle: [], barreira: [], dominio: [], reversa: [] };
+  const aptPointsBudget = Math.floor(level / 2) + (level >= 10 ? 1 : 0) + (level >= 20 ? 1 : 0);
+  const aptPointsSpent = Object.values(aptLevels).reduce((a, b) => a + b, 0);
+
+  let allSkillsMod = 0;
+
+  function upgradeSkill(skName, sourceLabel) {
+    const skDef = SKILLS_DEF.find(s => s.name === skName);
+    if (!skDef) return;
+    const baseState = skillForcedState[skName] || c.skills?.[skName] || 'none';
+    if (baseState === 'none') {
+      skillForcedState[skName] = 'maestria';
+      skillAuto[skName].sources.push(`${sourceLabel}: Maestria`);
+    } else if (!skDef.noEspec) {
+      skillForcedState[skName] = 'especialista';
+      skillAuto[skName].sources.push(`${sourceLabel}: Especialista`);
+    }
+  }
+
+  function applyEffect(eff, sourceLabel, specContext = null) {
+    if (!eff) return;
+    const effLv = (eff.useSpecLevel || eff.spec)
+      ? (specLevels[eff.spec || specContext] || level)
+      : level;
+    switch (eff.type) {
+      case 'attr': {
+        const k = eff.target;
+        if (attrs[k]) {
+          attrs[k].autoBonus += eff.value;
+          attrs[k].sources.push(`${sourceLabel}: ${fmtSign(eff.value)}`);
+          if (eff.raiseCap) attrs[k].cap = Math.min(30, attrs[k].cap + eff.value);
+          if (eff.capIncrease) attrs[k].cap = Math.min(30, attrs[k].cap + eff.capIncrease);
+          if (eff.capTarget) attrs[k].cap = Math.max(attrs[k].cap, eff.capTarget);
+        }
+        break;
+      }
+      case 'attrMaxCap': {
+        const k = eff.target;
+        if (attrs[k]) {
+          attrs[k].hardMaxCap = Math.min(attrs[k].hardMaxCap, eff.value);
+          attrs[k].cap = Math.min(attrs[k].cap, eff.value);
+          attrs[k].sources.push(`${sourceLabel}: máx ${eff.value}`);
+        }
+        break;
+      }
+      case 'attrCap': {
+        const k = eff.target;
+        if (attrs[k]) attrs[k].cap = Math.min(30, attrs[k].cap + eff.value);
+        break;
+      }
+      case 'derived': {
+        if (derived[eff.target] !== undefined) {
+          derived[eff.target] += eff.value;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: ${fmtSign(eff.value)}`);
+          }
+        }
+        break;
+      }
+      case 'addMaestriaDerived': {
+        if (derived[eff.target] !== undefined) {
+          derived[eff.target] += maestria;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${maestria}`);
+          }
+        }
+        break;
+      }
+      case 'addLevelDerived': {
+        if (derived[eff.target] !== undefined) {
+          derived[eff.target] += level;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${level}`);
+          }
+        }
+        break;
+      }
+      case 'addHalfLevelDerived': {
+        if (derived[eff.target] !== undefined) {
+          derived[eff.target] += halfLevel;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${halfLevel}`);
+          }
+        }
+        break;
+      }
+      case 'addSpecLevelDerived': {
+        const sLv = specLevels[eff.spec || specContext] || level;
+        if (derived[eff.target] !== undefined && sLv) {
+          derived[eff.target] += sLv;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${sLv}`);
+          }
+        }
+        break;
+      }
+      case 'addHalfSpecLevelDerived': {
+        const sLv = specLevels[eff.spec || specContext] || level;
+        const val = Math.floor(sLv / 2);
+        if (derived[eff.target] !== undefined && val) {
+          derived[eff.target] += val;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${val}`);
+          }
+        }
+        break;
+      }
+      case 'derivedLevel10': {
+        const val = effLv >= 10 ? eff.high : eff.low;
+        if (derived[eff.target] !== undefined && val) {
+          derived[eff.target] += val;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: ${fmtSign(val)}`);
+          }
+        }
+        break;
+      }
+      case 'per2LevelsDerived': {
+        const val = Math.floor(level / 2) * (eff.value || 1);
+        if (derived[eff.target] !== undefined && val) {
+          derived[eff.target] += val;
+          if (derivedSources[eff.target]) {
+            derivedSources[eff.target].push(`${sourceLabel}: +${val}`);
+          }
+        }
+        break;
+      }
+      case 'infinitoScale': {
+        const v = 2 + (level >= 5 ? 2 : 0) + (level >= 9 ? 2 : 0) + (level >= 13 ? 2 : 0) + (level >= 17 ? 2 : 0);
+        derived.ca += v;
+        derivedSources.ca.push(`${sourceLabel}: +${v}`);
+        derived.rd += v;
+        derivedSources.rd.push(`${sourceLabel}: +${v}`);
+        break;
+      }
+      case 'pvAddSpecLevel': {
+        const sLv = specLevels[eff.spec || specContext] || level;
+        if (sLv) {
+          derived.pvMax += sLv;
+          derivedSources.pvMax.push(`${sourceLabel}: +${sLv}`);
+        }
+        break;
+      }
+      case 'peMultiplier': {
+        derived.peMultiplier *= eff.value;
+        derivedSources.peMax.push(`${sourceLabel}: ×${eff.value}`);
+        break;
+      }
+      case 'pvPerLevel': {
+        derived.pvPerLevel += eff.value;
+        derivedSources.pvMax.push(`${sourceLabel}: +${eff.value}/nível`);
+        break;
+      }
+      case 'extraCombatStyleSlot': {
+        extraCombatStyleSlots += eff.value || 1;
+        break;
+      }
+      case 'extraFundamentoSlot': {
+        extraFundamentoSlots += (effLv >= 12 ? (eff.high || 2) : (eff.low || 1));
+        break;
+      }
+      case 'extraDadivaSlot': {
+        extraDadivaSlots += eff.value || 1;
+        break;
+      }
+      case 'skillBonus': {
+        if (skillAuto[eff.target]) {
+          skillAuto[eff.target].bonus += eff.value;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: ${fmtSign(eff.value)}`);
+        }
+        break;
+      }
+      case 'skillAddMaestria': {
+        if (skillAuto[eff.target]) {
+          skillAuto[eff.target].bonus += maestria;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: +${maestria}`);
+        }
+        break;
+      }
+      case 'skillAddHalfLevel': {
+        if (skillAuto[eff.target] && halfLevel) {
+          skillAuto[eff.target].bonus += halfLevel;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: +${halfLevel}`);
+        }
+        break;
+      }
+      case 'skillAddLevel': {
+        if (skillAuto[eff.target] && level) {
+          skillAuto[eff.target].bonus += level;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: +${level}`);
+        }
+        break;
+      }
+      case 'skillBonusScale4': {
+        if (skillAuto[eff.target]) {
+          const val = (eff.base || 2) + Math.floor(effLv / 4);
+          skillAuto[eff.target].bonus += val;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: +${val}`);
+        }
+        break;
+      }
+      case 'skillBonusLevel10_20': {
+        if (skillAuto[eff.target]) {
+          const val = (eff.base || 2) + (effLv >= 10 ? 1 : 0) + (effLv >= 20 ? 1 : 0);
+          skillAuto[eff.target].bonus += val;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: +${val}`);
+        }
+        break;
+      }
+      case 'allSkills': {
+        allSkillsMod += eff.value;
+        break;
+      }
+      case 'allSkillsLevel10': {
+        allSkillsMod += effLv >= 10 ? (eff.high ?? 2) : (eff.low ?? 1);
+        break;
+      }
+      case 'skillDoubleMaestria': {
+        if (skillAuto[eff.target]) {
+          skillAuto[eff.target].doubleMaestria = true;
+          skillAuto[eff.target].sources.push(`${sourceLabel}: 2× Maestria`);
+        }
+        break;
+      }
+      case 'skillUpgrade': {
+        upgradeSkill(eff.target, sourceLabel);
+        break;
+      }
+      case 'skillGrantMaestria': {
+        const sk = eff.target;
+        if (skillAuto[sk]) {
+          if (!skillForcedState[sk] && (c.skills?.[sk] || 'none') === 'none') {
+            skillForcedState[sk] = 'maestria';
+          }
+          skillAuto[sk].sources.push(`${sourceLabel}: Maestria`);
+        }
+        break;
+      }
+      case 'skillGrantEspecialista': {
+        const sk = eff.target;
+        const skDef = SKILLS_DEF.find(s => s.name === sk);
+        if (skDef && !skDef.noEspec) {
+          skillForcedState[sk] = 'especialista';
+          skillAuto[sk].sources.push(`${sourceLabel}: Especialista`);
+        }
+        break;
+      }
+      case 'skillUpgradeAndAttr': {
+        const sk = eff.target;
+        const skDef = SKILLS_DEF.find(s => s.name === sk);
+        if (skDef) {
+          attrs[skDef.attr].autoBonus += eff.value;
+          attrs[skDef.attr].sources.push(`${sourceLabel}: +${eff.value}`);
+          upgradeSkill(sk, sourceLabel);
+        }
+        break;
+      }
+      case 'clanSkillsUpgrade': {
+        if (c.origin === 'Herdado') {
+          const clanDef = CLANS[c.clan];
+          const cSkills = clanDef?.skills || oc.clanSkills || [];
+          cSkills.forEach(skName => upgradeSkill(skName, sourceLabel));
+        }
+        break;
+      }
+      case 'combatStyle': {
+        if (eff.target) combatStylesActive.add(eff.target);
+        break;
+      }
+      case 'dualWieldCA': {
+        const eqCount = (c.weapons || []).filter(w => w.equipped).length;
+        if (eqCount >= 2) {
+          derived.ca += eff.value || 1;
+          derivedSources.ca.push(`${sourceLabel}: +${eff.value || 1}`);
+        }
+        break;
+      }
+      case 'caAddMaestriaIfMartial': {
+        const hasMartial = (c.weapons || []).some(w => w.equipped && ((w.cat || '').includes('Marcial') || w.skill === 'Luta'));
+        if (hasMartial) {
+          derived.ca += maestria;
+          derivedSources.ca.push(`${sourceLabel}: +${maestria}`);
+        }
+        break;
+      }
+      case 'weaponGroupBonus': {
+        const g = eff.group;
+        weaponBonuses.groups[g] = weaponBonuses.groups[g] || { hit: 0, dmg: 0 };
+        weaponBonuses.groups[g].hit += eff.hit || 0;
+        weaponBonuses.groups[g].dmg += eff.dmg || 0;
+        weaponBonuses.sources.push(`${sourceLabel} (${g})`);
+        break;
+      }
+      case 'weaponGroupDice': {
+        const g = eff.group;
+        weaponBonuses.groupDice[g] = (weaponBonuses.groupDice[g] || 0) + (eff.value || 1);
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(eff.value || 1)} dado(s) (${g})`);
+        break;
+      }
+      case 'weaponGroupDieStep': {
+        const g = eff.group;
+        weaponBonuses.groupDieSteps[g] = (weaponBonuses.groupDieSteps[g] || 0) + (eff.value || 1);
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(eff.value || 1)} passo (${g})`);
+        break;
+      }
+      case 'weaponTypeDieStep': {
+        const tp = eff.target;
+        weaponBonuses.typeDieSteps[tp] = (weaponBonuses.typeDieSteps[tp] || 0) + (eff.value || 1);
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(eff.value || 1)} passo (${tp})`);
+        break;
+      }
+      case 'globalWeaponProp': {
+        const prop = eff.target;
+        if (prop && !weaponBonuses.globalWeaponProps.includes(prop)) {
+          weaponBonuses.globalWeaponProps.push(prop);
+          weaponBonuses.sources.push(`${sourceLabel}: ${prop} (global)`);
+          if (prop === 'Catalisadora') applyEffect({ type: 'derived', target: 'cdBonus', value: 3 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Canalizadora') applyEffect({ type: 'derived', target: 'cdBonus', value: 1 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Amplificadora') applyEffect({ type: 'techDmgDice', value: 1 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Discreta') applyEffect({ type: 'skillBonus', target: 'Furtividade', value: 3 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Defensora') applyEffect({ type: 'derived', target: 'ca', value: 2 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Otimizada') applyEffect({ type: 'derived', target: 'iniciativa', value: 2 }, `${sourceLabel} (${prop})`);
+          else if (prop === 'Balanceada') {
+            applyEffect({ type: 'skillBonus', target: 'Atletismo', value: 2 }, `${sourceLabel} (${prop})`);
+            applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: 2 }, `${sourceLabel} (${prop})`);
+          } else if (prop === 'Imponente') applyEffect({ type: 'skillBonus', target: 'Intimidação', value: 3 }, `${sourceLabel} (${prop})`);
+        }
+        break;
+      }
+      case 'weaponAllBonus': {
+        weaponBonuses.allHit += eff.hit || 0;
+        weaponBonuses.allDmg += eff.dmg || 0;
+        weaponBonuses.sources.push(sourceLabel);
+        break;
+      }
+      case 'dmgDice': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.allDice += v;
+        weaponBonuses.techDmgDice += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dado(s)`);
+        break;
+      }
+      case 'weaponDice': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.weaponDice += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dado(s) arma`);
+        break;
+      }
+      case 'techDmgDice': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.techDmgDice += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dado(s) téc.`);
+        break;
+      }
+      case 'techDmgFlat': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.techDmgFlat += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dano téc.`);
+        break;
+      }
+      case 'unarmedDice': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.unarmedDice += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dado(s) punho`);
+        break;
+      }
+      case 'unarmedFlatAddMaestria': {
+        weaponBonuses.unarmedFlat += maestria;
+        weaponBonuses.sources.push(`${sourceLabel}: +${maestria} dano desarmado`);
+        break;
+      }
+      case 'unarmedCritBonus': {
+        const v = Number(eff.value) || 1;
+        weaponBonuses.unarmedCritBonus += v;
+        weaponBonuses.sources.push(`${sourceLabel}: crit desarmado -${v}`);
+        break;
+      }
+      case 'dmgDieStep': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.dieSteps += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} passo dado`);
+        break;
+      }
+      case 'extraDmgDice': {
+        if (eff.value) {
+          weaponBonuses.extraDiceTerms.push(String(eff.value).trim());
+          weaponBonuses.sources.push(`${sourceLabel}: +${eff.value}`);
+        }
+        break;
+      }
+      case 'allDmgBonus': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.allDmg += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} dano`);
+        break;
+      }
+      case 'allHitBonus': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.allHit += v;
+        derived.techHitBonus += v;
+        weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(v)} acerto`);
+        break;
+      }
+      case 'critBonus': {
+        const v = Number(eff.value) || 0;
+        weaponBonuses.critBonus += v;
+        weaponBonuses.sources.push(`${sourceLabel}: crit ${v >= 0 ? '-' + v : '+' + Math.abs(v)}`);
+        break;
+      }
+      case 'critBonusSetMin': {
+        const v = Number(eff.value) || 2;
+        weaponBonuses.critBonusMin = Math.max(weaponBonuses.critBonusMin, v);
+        weaponBonuses.sources.push(`${sourceLabel}: crit -${v}`);
+        break;
+      }
+      case 'techHitScale4': {
+        derived.techHitBonus += (eff.base || 2) + Math.floor(effLv / 4);
+        break;
+      }
+      case 'aptitudeLevel': {
+        if (aptLevels[eff.target] !== undefined) {
+          aptLevels[eff.target] = clamp(aptLevels[eff.target] + eff.value, 0, 5);
+          aptSources[eff.target].push(`${sourceLabel}: +${eff.value}`);
+        }
+        break;
+      }
+      case 'maxTechSkills': {
+        derived.maxTechSkills += eff.value;
+        break;
+      }
+      case 'maxTechSkillsHalfMaestria': {
+        derived.maxTechSkillsHalfMaestria += Math.floor(maestria / 2);
+        break;
+      }
+      case 'caAddAttrMod':
+      case 'caAddAttrLimitedByLevel':
+      case 'pvAddAttrTotal':
+      case 'rdAddAttrMod':
+      case 'iniciativaAddAttrMod':
+      case 'skillAddAttrMod':
+      case 'sentidosAgucados':
+      case 'pvReplaceConAttrCap4':
+      case 'shieldCAToTR': {
+        postAttrHooks.push({ eff, sourceLabel, specContext });
+        break;
+      }
+      case 'setMoveZero': {
+        derived._moveZero = true;
+        break;
+      }
+      case 'halveMove': {
+        derived._halveMove = true;
+        break;
+      }
+    }
+  }
+
+  // Apply Origin Anatomies (Feto Amaldiçoado Híbrido)
+  if (c.origin === 'Feto Amaldiçoado Híbrido' && Array.isArray(oc.anatomies)) {
+    oc.anatomies.forEach(an => {
+      const obj = typeof an === 'string' ? { name: an } : an;
+      if (obj.active === false) return;
+      const effs = resolveItemEffects('anatomy', obj, c.spec);
+      effs.forEach(ef => applyEffect(ef, `Anatomia (${obj.name})`));
+    });
+  }
+
+  // Apply Origin Dádivas do Céu (Restringido)
+  if (c.origin === 'Restringido' && Array.isArray(oc.dadivas)) {
+    oc.dadivas.forEach(dn => {
+      const obj = typeof dn === 'string' ? { name: dn } : dn;
+      if (obj.active === false) return;
+      const effs = resolveItemEffects('dadiva', obj, c.spec);
+      effs.forEach(ef => applyEffect(ef, `Dádiva (${obj.name})`));
+    });
+  }
+
+  // Apply Talents
+  (c.talents || []).forEach(t => {
+    if (t.active === false) return;
+    const effs = resolveItemEffects('talent', t, c.spec);
+    effs.forEach(ef => applyEffect(ef, `Talento (${t.name})`));
+  });
+
+  // Apply Aptitudes
+  (c.aptitudes || []).forEach(a => {
+    if (a.active === false) return;
+    const effs = resolveItemEffects('aptitude', a, c.spec);
+    effs.forEach(ef => applyEffect(ef, `Aptidão (${a.name})`));
+  });
+
+  // Apply Specialization Abilities (passes sa.spec || c.spec for accurate Multiclasse scaling!)
+  (c.specAbilities || []).forEach(sa => {
+    if (sa.active === false) return;
+    const spCtx = sa.spec || c.spec;
+    const effs = resolveItemEffects('specAbility', sa, spCtx);
+    effs.forEach(ef => applyEffect(ef, `Habilidade (${sa.name})`, spCtx));
+  });
+
+  // Apply Technique Skills (Habilidades de Técnica — custom or book enhancements!)
+  (c.technique?.skills || []).forEach(sk => {
+    if (sk.active === false) return;
+    const effs = resolveItemEffects('techSkill', sk, c.spec);
+    effs.forEach(ef => applyEffect(ef, `Técnica (${sk.name})`));
+  });
+
+  // Apply Trainings
+  TRAININGS.forEach(tr => {
+    const states = c.trainings?.[tr.id] || [];
+    tr.steps.forEach((st, idx) => {
+      if (states[idx] && st.effects) {
+        st.effects.forEach(ef => applyEffect(ef, `${tr.name} (${st.label})`));
+      }
+    });
+  });
+
+  // Apply Equipped Special Items (Acessórios & Itens customizados)
+  (c.inventory || []).forEach(it => {
+    if (!it.equipped || it.active === false) return;
+    const effs = resolveItemEffects('item', it, c.spec);
+    effs.forEach(ef => applyEffect(ef, `Item (${it.name})`));
+  });
+
+  // Apply Equipped Weapons Cursed Properties
+  (c.weapons || []).forEach(w => {
+    if (!w.equipped) return;
+    const props = w.cursedProps || [];
+    if (props.includes('Catalisadora')) {
+      applyEffect({ type: 'derived', target: 'cdBonus', value: 3 }, `Arma (${w.name}: Catalisadora)`);
+    } else if (props.includes('Canalizadora')) {
+      applyEffect({ type: 'derived', target: 'cdBonus', value: 1 }, `Arma (${w.name}: Canalizadora)`);
+    }
+    props.forEach(prop => {
+      if (prop === 'Amplificadora') applyEffect({ type: 'techDmgDice', value: 1 }, `Arma (${w.name}: Amplificadora)`);
+      if (prop === 'Discreta') applyEffect({ type: 'skillBonus', target: 'Furtividade', value: 3 }, `Arma (${w.name}: Discreta)`);
+      if (prop === 'Defensora') applyEffect({ type: 'derived', target: 'ca', value: 2 }, `Arma (${w.name}: Defensora)`);
+      if (prop === 'Otimizada') applyEffect({ type: 'derived', target: 'iniciativa', value: 2 }, `Arma (${w.name}: Otimizada)`);
+      if (prop === 'Balanceada') {
+        applyEffect({ type: 'skillBonus', target: 'Atletismo', value: 2 }, `Arma (${w.name}: Balanceada)`);
+        applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: 2 }, `Arma (${w.name}: Balanceada)`);
+      }
+      if (prop === 'Imponente') applyEffect({ type: 'skillBonus', target: 'Intimidação', value: 3 }, `Arma (${w.name}: Imponente)`);
+    });
+  });
+
+  // Apply Kits de Ferramentas (LB pp. 164-167): automatic Ofício maestria + custom effects + Armeiro/Cozinheiro buffs
+  const rawKitsList = Array.isArray(c.kits) ? c.kits : [];
+  const kitSkillMatches = [];
+  rawKitsList.forEach((kEntry, origIdx) => {
+    const kObj = typeof kEntry === 'string' ? { name: kEntry, active: true } : kEntry;
+    if (!kObj) return;
+    const isActive = kObj.active !== false;
+    const kDef = (window.CATALOG?.kits || []).find(x => x.name === kObj.name);
+    const ofName = kObj.skill || kDef?.oficio || kDef?.skill || '';
+    let matchedSlot = null;
+    if (ofName) {
+      const ofNorm = normalizePt(ofName);
+      for (const sd of SKILLS_DEF) {
+        const slotDisplay = sd.editableName ? (c.customSkillNames?.[sd.slotKey] || sd.name) : sd.name;
+        if (normalizePt(sd.name) === ofNorm || normalizePt(slotDisplay) === ofNorm) {
+          matchedSlot = sd.name;
+          break;
+        }
+      }
+      if (isActive && matchedSlot) {
+        applyEffect({ type: 'skillGrantMaestria', target: matchedSlot }, `Kit (${kObj.name})`);
+      }
+    }
+    if (isActive && (kObj.isCustom || (Array.isArray(kObj.effects) && kObj.effects.length))) {
+      const kEffs = resolveItemEffects('kit', kObj, c.spec);
+      kEffs.forEach(ef => applyEffect(ef, `Kit (${kObj.name})`));
+    }
+    kitSkillMatches.push({ origIdx, kObj, kDef, ofName, matchedSlot });
+  });
+
+  const kitBuffs = c.kitBuffs || {};
+  const armM = parseInt(kitBuffs.armeiroMaestria || 0, 10) || maestria;
+  if (kitBuffs.armeiroWeapon) {
+    applyEffect({ type: 'weaponAllBonus', hit: 0, dmg: armM }, 'Kit: Ferramentas de Armeiro (Arma)');
+  }
+  const cookM = parseInt(kitBuffs.cookMaestria || 0, 10) || maestria;
+  const activeMeals = Array.isArray(kitBuffs.mealProps) ? kitBuffs.mealProps : [];
+  if (activeMeals.includes('Leve')) {
+    const mv = 1.5 * Math.floor(cookM / 2);
+    if (mv) applyEffect({ type: 'derived', target: 'movimento', value: mv }, 'Refeição (Leve)');
+  }
+  if (activeMeals.includes('Picante')) {
+    const hb = Math.floor(cookM / 2);
+    if (hb) applyEffect({ type: 'allHitBonus', value: hb }, 'Refeição (Picante)');
+  }
+  if (activeMeals.includes('Reforçada')) {
+    applyEffect({ type: 'derived', target: 'ca', value: cookM }, 'Refeição (Reforçada)');
+  }
+
+  // Apply Votos de Restrição (supports multi-effect `effects[]`, legacy `autoMod`, and combat/damage/RD types)
+  let activeVotosCount = 0;
+  (c.votos || []).forEach(v => {
+    if (v.status !== 'Quebrado') activeVotosCount++;
+    if (v.status !== 'Ativo') return;
+
+    const effList = Array.isArray(v.effects) && v.effects.length
+      ? v.effects
+      : (v.autoMod && v.autoMod.type && v.autoMod.type !== 'none' ? [v.autoMod] : []);
+
+    effList.forEach(ef => {
+      if (!ef || !ef.type || ef.type === 'none') return;
+      if (ef.type === 'horaExtra') {
+        const mult = v.mode === 'trabalho' ? 0.8 : 1.2;
+        applyEffect({ type: 'peMultiplier', value: mult }, `Voto (${v.name}: ${v.mode === 'trabalho' ? 'Trabalho' : 'Hora Extra'})`);
+      } else if (ef.type === 'revelandoMaoCD') {
+        const bonus = 1 + Math.floor(maestria / 2);
+        applyEffect({ type: 'derived', target: 'cdBonus', value: bonus }, `Voto (${v.name})`);
+      } else if (ef.type === 'attrMaxCap') {
+        applyEffect(ef, `Voto (${v.name})`);
+      } else if (ef.type === 'peMultiplier') {
+        const val = parseFloat(ef.value || 1);
+        if (val) applyEffect({ type: 'peMultiplier', value: val }, `Voto (${v.name})`);
+      } else if (['peMax', 'pvMax', 'cdBonus', 'ca', 'movimento', 'iniciativa', 'atencao', 'rd', 'vigorBonus', 'techHitBonus', 'espacosMax', 'integridadeMax'].includes(ef.type)) {
+        const val = parseFloat(ef.value || 0);
+        if (val) applyEffect({ type: 'derived', target: ef.type, value: val }, `Voto (${v.name})`);
+      } else if (ef.type === 'attr' && ef.target) {
+        const val = parseFloat(ef.value || 0);
+        if (val) applyEffect({ type: 'attr', target: ef.target, value: val, raiseCap: true, capTarget: ef.capTarget }, `Voto (${v.name})`);
+      } else if (ef.type === 'skillBonus' && ef.target) {
+        const val = parseFloat(ef.value || 0);
+        if (val) applyEffect({ type: 'skillBonus', target: ef.target, value: val }, `Voto (${v.name})`);
+      } else if (['dmgDice', 'weaponDice', 'techDmgDice', 'techDmgFlat', 'unarmedDice', 'dmgDieStep', 'allDmgBonus', 'allHitBonus', 'critBonus', 'pvPerLevel', 'extraDmgDice', 'maxTechSkills', 'addLevelDerived', 'addHalfLevelDerived', 'addSpecLevelDerived', 'addHalfSpecLevelDerived'].includes(ef.type)) {
+        applyEffect(ef, `Voto (${v.name})`);
+      }
+    });
+  });
+
+  // Apply Active Conditions
+  (c.activeConditions || []).forEach(condName => {
+    const condDef = (window.CATALOG?.conditions || []).find(x => x.name === condName);
+    if (condDef?.effects) {
+      condDef.effects.forEach(ef => applyEffect(ef, `Condição (${condName})`));
+    }
+  });
+
+  // Expansão de Domínio (LB pp. 208–213, 265–268, 358): computed after aptitudes & trainings!
+  const tObj = c.technique || {};
+  const dType = tObj.domainType || 'Completa';
+  const dAptDom = aptLevels.dominio || 0;
+  const dAptBar = aptLevels.barreira || 0;
+  const dTier = clamp(dAptDom || 1, 1, 5);
+  const dIdx = dTier - 1;
+  const dBaseCost = dType === 'Incompleta' ? 15 : dType === 'Completa' ? 20 : 25;
+  const dOverrideRaw = tObj.domainCostOverride;
+  const dPeCost = (dOverrideRaw !== null && dOverrideRaw !== undefined && dOverrideRaw !== '')
+    ? Math.max(0, parseInt(dOverrideRaw, 10) || 0)
+    : dBaseCost;
+  const dDuration = (dType === 'Incompleta' ? 1 : 3) + dAptDom;
+  const dBurnoutTurns = dType === 'Incompleta' ? 1 : dType === 'Completa' ? 2 : dType === 'Completa (Acerto Garantido)' ? 4 : 5;
+  const ownedAptNames = new Set((c.aptitudes || []).filter(a => a && a.active !== false).map(a => a.name));
+  const domainExpAptNames = ['Expansão de Domínio Incompleta', 'Expansão de Domínio Completa', 'Acerto Garantido', 'Expansão de Domínio Sem Barreiras'];
+  const domainExpAptCount = domainExpAptNames.filter(n => ownedAptNames.has(n)).length;
+  const td = c.trainings?.dominios || [];
+  const tb = c.trainings?.barreiras || [];
+  const dTreinoClash = (td[0] ? 1 : 0) + (td[2] ? 1 : 0);
+  const dTreinoClashAdv = !!td[1];
+  const dTreinoExtraEff = td[3] ? 1 : 0;
+  const dHasModCompleta = !!td[4] || ownedAptNames.has('Modificação Completa');
+  const dClashBonus = dAptDom + domainExpAptCount + dTreinoClash;
+  const dMaxEffectsRef = (dAptDom >= 5 ? 3 : dAptDom >= 3 ? 2 : 1) + dTreinoExtraEff;
+  const dWallBase = ownedAptNames.has('Paredes Resistentes') ? 20 : 10;
+  const dWallPV = dWallBase + 5 * dAptBar + (tb[0] ? 5 : 0) + (tb[3] ? 5 : 0);
+  const dHasBarrier = dType === 'Completa' || dType === 'Completa (Acerto Garantido)';
+  const dSizeSteps = clamp(Math.round((parseFloat(tObj.domainSizeDelta || 0) || 0) / 1.5), -4, 12);
+  const dSizeHpDelta = -dSizeSteps * 20;
+  const dRawExt = dHasBarrier ? Math.max(10, 6 * dWallPV + dSizeHpDelta) : 0;
+  const dRawInt = dHasBarrier ? Math.max(10, 12 * dWallPV + dSizeHpDelta) : 0;
+  const dBarrierExtPV = tObj.domainInverted ? dRawInt : dRawExt;
+  const dBarrierIntPV = tObj.domainInverted ? dRawExt : dRawInt;
+  const dBarrierRD = tb[4] ? dAptBar : 0;
+  const dAreaText = dType === 'Incompleta'
+    ? `${(4.5 * maestria).toFixed(1).replace('.0', '')}m (4,5m × Maestria)`
+    : dType === 'Sem Barreiras'
+      ? `Até ${9 * maestria * (dHasModCompleta ? 2 : 1)}m do totem`
+      : `Esfera ${clamp(9 + dSizeSteps * 1.5, 3, 27)}m`;
+  const domainTablesAtTier = {
+    ampDmg: DOMAIN_TABLES.ampDmg[dIdx],
+    ampCD: DOMAIN_TABLES.ampCD[dIdx],
+    ampIgnoreRD: DOMAIN_TABLES.ampIgnoreRD[dIdx],
+    envDmg: DOMAIN_TABLES.envDmg[dIdx],
+    envSlow: DOMAIN_TABLES.envSlow[dIdx],
+    envCond: DOMAIN_TABLES.envCond[dIdx]
+  };
+  if (tObj.domainActive) {
+    const domLabel = `Domínio (${tObj.domainName || dType})`;
+    if (tObj.domainAmpCD) {
+      applyEffect({ type: 'derived', target: 'cdBonus', value: domainTablesAtTier.ampCD }, `${domLabel}: +CD`);
+    }
+    if (tObj.domainAmpDmg) {
+      applyEffect({ type: 'techDmgDice', value: domainTablesAtTier.ampDmg.dice }, `${domLabel}: +Dano`);
+      applyEffect({ type: 'techDmgFlat', value: domainTablesAtTier.ampDmg.flat }, `${domLabel}: +Dano`);
+    }
+    (tObj.domainEffects || []).forEach(ef => applyEffect(ef, domLabel));
+  }
+  const domainInfo = {
+    active: !!tObj.domainActive,
+    round: parseInt(tObj.domainRound || 0, 10) || 0,
+    burnout: Math.max(0, parseInt(tObj.domainBurnout || 0, 10) || 0),
+    name: tObj.domainName || '',
+    type: dType,
+    peCost: dPeCost,
+    basePeCost: dBaseCost,
+    duration: dDuration,
+    burnoutTurns: dBurnoutTurns,
+    areaText: dAreaText,
+    hasBarrier: dHasBarrier,
+    barrierExtPV: dBarrierExtPV,
+    barrierIntPV: dBarrierIntPV,
+    barrierRD: dBarrierRD,
+    sizeMeters: clamp(9 + dSizeSteps * 1.5, 3, 27),
+    inverted: !!tObj.domainInverted,
+    clashBonus: dClashBonus,
+    domainExpAptCount,
+    treinoClash: dTreinoClash,
+    treinoClashAdv: dTreinoClashAdv,
+    maxEffectsRef: dMaxEffectsRef,
+    domTier: dTier,
+    aptDom: dAptDom,
+    aptBar: dAptBar,
+    hasModCompleta: dHasModCompleta,
+    tables: domainTablesAtTier
+  };
+
+  // Apply Active Combat Styles (scales with GENERAL character level 4/8/12/16 per Livro Básico!)
+  const combLv = specLevels['Especialista em Combate'] || 0;
+  const styleScale = level >= 16 ? 4 : level >= 12 ? 3 : level >= 8 ? 2 : level >= 4 ? 1 : 0;
+  if (combatStylesActive.has('Estilo Defensivo')) {
+    applyEffect({ type: 'derived', target: 'ca', value: 2 + styleScale }, 'Estilo Defensivo');
+  }
+  if (combatStylesActive.has('Estilo Duplo')) {
+    applyEffect({ type: 'derived', target: 'ca', value: 1 + styleScale }, 'Estilo Duplo');
+  }
+  if (combatStylesActive.has('Estilo do Arremessador')) {
+    applyEffect({ type: 'weaponGroupBonus', group: 'arremesso', hit: 0, dmg: 2 + styleScale }, 'Estilo do Arremessador');
+  }
+  if (combatStylesActive.has('Estilo Distante')) {
+    applyEffect({ type: 'weaponGroupBonus', group: 'distancia', hit: 2 + styleScale, dmg: 2 + styleScale }, 'Estilo Distante');
+  }
+  if (combatStylesActive.has('Estilo do Duelista')) {
+    weaponBonuses.duelistBonus = Math.max(weaponBonuses.duelistBonus, 2 + styleScale);
+    weaponBonuses.sources.push(`Estilo do Duelista (1M): +${2 + styleScale} acerto/dano`);
+  }
+  if (combatStylesActive.has('Estilo Massivo')) {
+    weaponBonuses.massiveDmg = Math.max(weaponBonuses.massiveDmg, 1 + styleScale);
+    weaponBonuses.sources.push(`Estilo Massivo (2M/Pesada): +${1 + styleScale} dano`);
+  }
+
+  // Reconcile critBonusMin (Crítico Aperfeiçoado sets total reduction to at least 2 without stacking to 3)
+  if (weaponBonuses.critBonusMin > weaponBonuses.critBonus) {
+    weaponBonuses.critBonus = weaponBonuses.critBonusMin;
+  }
+
+  // Per-specialization passive scaling:
+  // General character level by default; specialization level ONLY where book explicitly specifies "nível de <Especialização>"!
+  const lutLv = specLevels['Lutador'] || 0;
+  if (lutLv >= 2) {
+    // Reflexo Evasivo explicitly specifies "metade do seu nível de Lutador"
+    applyEffect({ type: 'derived', target: 'rd', value: Math.floor(lutLv / 2) }, 'Reflexo Evasivo (Lutador)');
+  }
+  if (lutLv >= 5) {
+    const gl = level >= 17 ? 4 : level >= 13 ? 3 : level >= 9 ? 2 : 1;
+    applyEffect({ type: 'skillBonus', target: 'Fortitude', value: gl }, 'Gosto pela Luta');
+    applyEffect({ type: 'skillBonus', target: 'Luta', value: gl }, 'Gosto pela Luta');
+    applyEffect({ type: 'weaponAllBonus', hit: 0, dmg: gl }, 'Gosto pela Luta');
+  }
+  if (combLv >= 20) {
+    applyEffect({ type: 'dmgDice', value: 1 }, 'Autossuficiente (Esp. Combate)');
+  }
+  const tecLv = specLevels['Especialista em Técnica'] || 0;
+  if (tecLv >= 10 && oc.focoAmaldicoado === 'Economia') {
+    applyEffect({ type: 'derived', target: 'peMax', value: maestria }, 'Foco: Economia');
+  }
+  if (tecLv >= 10 && oc.focoAmaldicoado === 'Refino') {
+    applyEffect({ type: 'derived', target: 'cdBonus', value: maestria }, 'Foco: Refino');
+  }
+  if (tecLv >= 20) {
+    applyEffect({ type: 'derived', target: 'cdBonus', value: 5 }, 'O Honrado (Esp. Técnica Nív 20)');
+    applyEffect({ type: 'derived', target: 'techHitBonus', value: 5 }, 'O Honrado (Esp. Técnica Nív 20)');
+  }
+  const ctrlLv = specLevels['Controlador'] || 0;
+  const supLv = specLevels['Suporte'] || 0;
+  const restLv = specLevels['Restringido'] || 0;
+  if (restLv >= 3) {
+    const esq = level >= 16 ? 3 : level >= 9 ? 2 : 1;
+    applyEffect({ type: 'derived', target: 'ca', value: esq }, 'Esquiva Sobre-humana');
+    applyEffect({ type: 'skillBonus', target: 'Reflexos', value: esq }, 'Esquiva Sobre-humana');
+    if (level >= 10) skillForcedState['Reflexos'] = 'especialista';
+  }
+  if (restLv >= 10) {
+    applyEffect({ type: 'dmgDieStep', value: 1 }, 'Restrição Definitiva (Nív 10)');
+    applyEffect({ type: 'derived', target: 'movimento', value: 3 }, 'Restrição Definitiva (Nív 10)');
+  }
+  if (restLv >= 20) {
+    applyEffect({ type: 'weaponAllBonus', hit: 5, dmg: Math.floor(level / 2) }, 'Libertação do Destino');
+  }
+
+  // Finalize Attributes
+  ATTRS.forEach(a => {
+    const at = attrs[a.key];
+    const rawTotal = at.base + at.originBonus + at.levelBonus + at.autoBonus + at.manualBonus;
+    at.total = clamp(rawTotal, 1, at.hardMaxCap);
+    at.mod = calcMod(at.total);
+  });
+
+  // Finalize Uniform & Shield (needed before shieldCAToTR hook)
+  const uniformDef = UNIFORM_MODS.find(u => u.id === (c.uniform?.modId || 'comum')) || UNIFORM_MODS[0];
+  const uniformGradeDef = UNIFORM_GRADES.find(g => g.id === (c.uniform?.grade || 'comum')) || UNIFORM_GRADES[0];
+  const shieldDef = SHIELDS.find(s => s.id === (c.shield?.id || 'nenhum')) || SHIELDS[0];
+  const uniformProps = c.uniform?.props || [];
+  const shieldProps = c.shield?.props || [];
+
+  let uniformCA = uniformDef.ca + (uniformGradeDef.ca || 0);
+  if (uniformProps.includes('Blindado')) uniformCA += 2;
+  let uniformPenalty = uniformDef.penalty;
+  if (uniformGradeDef.penaltyReduce && uniformPenalty < 0) uniformPenalty = Math.min(0, uniformPenalty + uniformGradeDef.penaltyReduce);
+  if (uniformProps.includes('Ajustado') && uniformPenalty < 0) uniformPenalty = Math.min(0, uniformPenalty + 1);
+
+  if (uniformDef.id === 'sob_medida') {
+    applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: 2 }, 'Uniforme Sob Medida');
+    applyEffect({ type: 'skillBonus', target: 'Furtividade', value: 2 }, 'Uniforme Sob Medida');
+    applyEffect({ type: 'skillBonus', target: 'Reflexos', value: 2 }, 'Uniforme Sob Medida');
+  }
+  if (uniformProps.includes('Propulsor')) {
+    applyEffect({ type: 'derived', target: 'movimento', value: 3 }, 'Uniforme (Propulsor)');
+  }
+  if (uniformProps.includes('Marcial')) {
+    applyEffect({ type: 'skillBonus', target: 'Atletismo', value: 2 }, 'Uniforme (Marcial)');
+    applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: 2 }, 'Uniforme (Marcial)');
+  }
+  if (uniformProps.includes('Furtivo') && skillAuto['Furtividade']) {
+    skillAuto['Furtividade'].sources.push('Uniforme (Furtivo): Vantagem');
+  }
+
+  let shieldCA = shieldDef.ca;
+  let shieldPenalty = shieldDef.penalty;
+  if (shieldDef.id !== 'nenhum' && shieldProps.includes('Reforçado')) {
+    applyEffect({ type: 'derived', target: 'rd', value: 3 }, 'Escudo (Reforçado)');
+  }
+  if (kitBuffs.armeiroShield) {
+    if (shieldDef.id !== 'nenhum') {
+      shieldCA += armM;
+      derivedSources.ca.push(`Kit: Armeiro (Escudo): +${armM}`);
+    } else {
+      derived.ca += armM;
+      derivedSources.ca.push(`Kit: Armeiro (Escudo): +${armM}`);
+    }
+  }
+
+  // Execute deferred post-attribute hooks (uses finalized attrs[k].mod / attrs[k].total!)
+  let pvConOverrideAttr = null;
+  postAttrHooks.forEach(h => {
+    const eff = h.eff;
+    const lbl = h.sourceLabel;
+    const capLv = (eff.useSpecLevel || eff.spec)
+      ? (specLevels[eff.spec || h.specContext] || level)
+      : level;
+    if (eff.type === 'caAddAttrMod') {
+      const val = Math.max(0, attrs[eff.target]?.mod || 0);
+      if (val) { derived.ca += val; derivedSources.ca.push(`${lbl} (${String(eff.target).toUpperCase()}): +${val}`); }
+    } else if (eff.type === 'caAddAttrLimitedByLevel') {
+      const val = Math.min(capLv, Math.max(0, attrs[eff.target]?.mod || 0));
+      if (val > 0) { derived.ca += val; derivedSources.ca.push(`${lbl} (${String(eff.target).toUpperCase()}): +${val}`); }
+    } else if (eff.type === 'pvAddAttrTotal') {
+      const val = Math.max(0, attrs[eff.target]?.total || 0);
+      if (val) { derived.pvMax += val; derivedSources.pvMax.push(`${lbl} (${String(eff.target).toUpperCase()}): +${val}`); }
+    } else if (eff.type === 'rdAddAttrMod') {
+      const val = Math.max(0, attrs[eff.target]?.mod || 0);
+      if (val) { derived.rd += val; derivedSources.rd.push(`${lbl} (${String(eff.target).toUpperCase()}): +${val}`); }
+    } else if (eff.type === 'iniciativaAddAttrMod') {
+      const val = attrs[eff.target]?.mod || 0;
+      if (val) { derived.iniciativa += val; derivedSources.iniciativa.push(`${lbl} (${String(eff.target).toUpperCase()}): ${fmtSign(val)}`); }
+    } else if (eff.type === 'skillAddAttrMod') {
+      const val = attrs[eff.attr]?.mod || 0;
+      if (skillAuto[eff.target] && val) {
+        skillAuto[eff.target].bonus += val;
+        skillAuto[eff.target].sources.push(`${lbl} (${String(eff.attr).toUpperCase()}): ${fmtSign(val)}`);
+      }
+    } else if (eff.type === 'sentidosAgucados') {
+      const val = Math.floor(Math.max(0, attrs[eff.target]?.mod || 0) / 2);
+      if (val) {
+        derived.atencao += val;
+        derivedSources.atencao.push(`${lbl}: +${val}`);
+        if (skillAuto['Percepção']) {
+          skillAuto['Percepção'].bonus += val;
+          skillAuto['Percepção'].sources.push(`${lbl}: +${val}`);
+        }
+      }
+    } else if (eff.type === 'pvReplaceConAttrCap4') {
+      if (attrs[eff.target]) pvConOverrideAttr = eff.target;
+    } else if (eff.type === 'shieldCAToTR') {
+      if (shieldCA > 0) {
+        ['Fortitude', 'Reflexos'].forEach(sk => {
+          skillAuto[sk].bonus += shieldCA;
+          skillAuto[sk].sources.push(`${lbl}: +${shieldCA}`);
+        });
+      }
+    }
+  });
+
+  // Restringido CA bonus (FOR or CON limited by general character level, LB p. 122)
+  if (restLv > 0) {
+    const rAttr = oc.restringidoCAAttr || 'con';
+    const val = Math.min(level, Math.max(0, attrs[rAttr].mod));
+    if (val > 0) {
+      derived.ca += val;
+      derivedSources.ca.push(`Restrito pelos Céus (${rAttr.toUpperCase()}): +${val}`);
+    }
+  }
+
+  const caExtraManual = parseInt(c.caExtraManual || 0, 10);
+  const caTotal = 10 + uniformCA + shieldCA + attrs.des.mod + derived.ca + caExtraManual;
+
+  // Finalize PV Max (Multiclasse p. 53: secondary specs grant subsequent-level PV, NOT first-level pvBase)
+  const conModForPV = pvConOverrideAttr ? Math.min(4, attrs[pvConOverrideAttr].mod) : attrs.con.mod;
+  const pvBaseSources = [];
+  const primaryLv = specLevels[c.spec] || level;
+  let pvBaseCalc = specDef.pvBase + conModForPV;
+  pvBaseSources.push(`${c.spec} Nív 1 (${specDef.pvBase}${fmtSign(conModForPV)}): ${specDef.pvBase + conModForPV}`);
+  if (primaryLv > 1) {
+    const subPV = (primaryLv - 1) * (specDef.pvLv + conModForPV);
+    pvBaseCalc += subPV;
+    pvBaseSources.push(`${c.spec} Nív 2–${primaryLv} (${primaryLv - 1}×(${specDef.pvLv}${fmtSign(conModForPV)})): +${subPV}`);
+  }
+  ownedSpecs.forEach(spName => {
+    if (spName === c.spec) return;
+    const spDef = SPECS[spName];
+    const sLv = specLevels[spName] || 0;
+    if (spDef && sLv > 0) {
+      const addPV = sLv * (spDef.pvLv + conModForPV);
+      pvBaseCalc += addPV;
+      pvBaseSources.push(`Multiclasse ${spName} (${sLv}×(${spDef.pvLv}${fmtSign(conModForPV)})): +${addPV}`);
+    }
+  });
+  derivedSources.pvMax.unshift(...pvBaseSources);
+  if (c.origin === 'Herdado' && c.clan === 'Clã Kamo') {
+    const kamoBonus = level + Math.max(0, level - 9);
+    pvBaseCalc += kamoBonus;
+    derivedSources.pvMax.push(`Clã Kamo (Valor do Sangue): +${kamoBonus}`);
+  }
+  const pvManual = parseInt(c.pvManual || 0, 10) || 0;
+  if (pvManual) derivedSources.pvMax.push(`Manual: ${fmtSign(pvManual)}`);
+  const pvMax = Math.max(1, pvBaseCalc + derived.pvPerLevel * level + derived.pvMax + pvManual);
+
+  // Finalize PE Max / Vigor Max (Livro Básico v2.0 pp. 50, 52, 53, 55, 68, 83, 96, 110, 122)
+  const peManual = parseInt(c.peManual || 0, 10) || 0;
+  let peMax = 0;
+  if (isRestringido) {
+    const baseVig = 4 * level;
+    derivedSources.peMax.unshift(`Restringido Vigor (4×${level}): ${baseVig}`);
+    if (peManual) derivedSources.peMax.push(`Manual: ${fmtSign(peManual)}`);
+    peMax = Math.max(0, Math.floor((baseVig + derived.vigorBonus + derived.peMax) * derived.peMultiplier) + peManual);
+  } else {
+    const keyAttr = c.technique?.keyAttr || 'int';
+    let basePE = 0;
+    let hasTechAttrPE = false;
+    const peBaseSources = [];
+    ownedSpecs.forEach(spName => {
+      const spDef = SPECS[spName];
+      const sLv = specLevels[spName] || 0;
+      if (spDef && sLv > 0) {
+        const addPE = spDef.peLv * sLv;
+        basePE += addPE;
+        peBaseSources.push(`${spName} (${sLv}×${spDef.peLv}): +${addPE}`);
+        if (spDef.addTechAttrToPE) hasTechAttrPE = true;
+      }
+    });
+    if (hasTechAttrPE) {
+      const tMod = Math.max(0, attrs[keyAttr].mod);
+      basePE += tMod;
+      peBaseSources.push(`Atrib. Técnica (${keyAttr.toUpperCase()}, 1× p. 52): +${tMod}`);
+    }
+    derivedSources.peMax.unshift(...peBaseSources);
+    let gojoBonus = 0;
+    if (c.origin === 'Herdado' && c.clan === 'Clã Gojo') {
+      gojoBonus = Math.floor(level / 2);
+      derivedSources.peMax.push(`Clã Gojo (Potencial Lendário): +${gojoBonus}`);
+    }
+    if (peManual) derivedSources.peMax.push(`Manual: ${fmtSign(peManual)}`);
+    peMax = Math.max(0, Math.floor((basePE + gojoBonus + derived.peMax + derived.vigorBonus) * derived.peMultiplier) + peManual);
+  }
+
+  // Finalize Skills
+  const totalEquipPenalty = uniformPenalty + shieldPenalty;
+  const skillsComputed = {};
+  SKILLS_DEF.forEach(s => {
+    const rawState = c.skills?.[s.name] || 'none';
+    const effState = skillForcedState[s.name] || rawState;
+    const isMaestria = effState === 'maestria' || effState === 'especialista';
+    const isEspec = effState === 'especialista' && !s.noEspec;
+    const mBonus = isMaestria ? (skillAuto[s.name].doubleMaestria ? maestria * 2 : maestria) : 0;
+    const eBonus = isEspec ? Math.floor(maestria / 2) : 0;
+    const attrMod = attrs[s.attr].mod;
+    const pen = (s.attr === 'des' && s.name !== 'Luta' && s.name !== 'Pontaria') ? totalEquipPenalty : 0;
+    const outros = parseInt(c.skillOutros?.[s.name] || 0, 10);
+    const autoB = skillAuto[s.name].bonus;
+    const total = attrMod + halfLevel + mBonus + eBonus + pen + autoB + outros + allSkillsMod;
+
+    const sources = [
+      `${s.attr.toUpperCase()}: ${fmtSign(attrMod)}`,
+      `½ Nível: +${halfLevel}`
+    ];
+    if (mBonus) sources.push(`Maestria: +${mBonus}`);
+    if (eBonus) sources.push(`Especialista: +${eBonus}`);
+    if (pen) sources.push(`Uniforme/Escudo: ${pen}`);
+    if (allSkillsMod) sources.push(`Bônus/Condições Globais: ${fmtSign(allSkillsMod)}`);
+    sources.push(...skillAuto[s.name].sources);
+    if (outros) sources.push(`Outros: ${fmtSign(outros)}`);
+
+    skillsComputed[s.name] = {
+      name: s.editableName ? (c.customSkillNames?.[s.slotKey] || s.name) : s.name,
+      rawName: s.name,
+      attr: s.attr,
+      col: s.col,
+      isTR: !!s.isTR,
+      noEspec: !!s.noEspec,
+      state: effState,
+      attrMod, halfLevel, mBonus, eBonus, pen, autoB, outros, total,
+      sources
+    };
+  });
+
+  // Extra Skills from INT or SAB (p. 305)
+  const extraSkillAttr = c.skillExtraSourceAttr === 'sab' ? 'sab' : 'int';
+  const extraSkillsFromAttr = Math.max(0, attrs[extraSkillAttr].mod);
+
+  // Finalize Derived Stats
+  const iniciativa = attrs.des.mod + derived.iniciativa + parseInt(c.iniciativaManual || 0, 10);
+  const atencao = 10 + skillsComputed['Percepção'].total + derived.atencao + parseInt(c.atencaoManual || 0, 10);
+  let movimento = derived.movimento + parseInt(c.movimentoManual || 0, 10);
+  if (derived._halveMove) movimento = Math.floor(movimento / 2);
+  if (derived._moveZero) movimento = 0;
+
+  const espacosMax = Math.max(1, 8 + 2 * attrs.for.mod + derived.espacosMax + parseInt(c.espacosManual || 0, 10));
+  const espacosUsed = (c.inventory || []).reduce((acc, it) => acc + (parseFloat(it.spaces || 0) * parseInt(it.qty || 1, 10)), 0)
+    + (c.weapons || []).reduce((acc, w) => acc + parseFloat(w.spaces ?? 1), 0);
+
+  // Technique & CDs
+  const techKeyAttr = c.technique?.keyAttr || 'int';
+  const techSkillName = c.technique?.skill || 'Feitiçaria';
+  const techCD = 10 + halfLevel + attrs[techKeyAttr].mod + derived.cdBonus + parseInt(c.technique?.cdManual || 0, 10);
+  const techAttackBonus = (skillsComputed[techSkillName]?.total ?? (attrs[techKeyAttr].mod + halfLevel)) + derived.techHitBonus + parseInt(c.technique?.hitManual || 0, 10);
+  const specCD = 10 + halfLevel + attrs[c.specCDAttr || specDef.cdAttrs[0]].mod + derived.cdBonus;
+
+  let maxTechBase = 0;
+  if (specDef.maxTechFormula === 'intSabPlusLevel') {
+    maxTechBase = Math.max(attrs.int.mod, attrs.sab.mod) + level;
+  } else if (specDef.maxTechFormula === 'sabCarPlusHalfLevel') {
+    maxTechBase = Math.max(attrs.sab.mod, attrs.car.mod) + Math.ceil(level / 2);
+  } else if (specDef.maxTechFormula === 'halfOrAttrMaestria') {
+    maxTechBase = Math.max(attrs.for.mod, attrs.des.mod) + maestria;
+  }
+  const maxTechSkills = c.origin === 'Sem Técnica' || isRestringido
+    ? 0
+    : Math.max(0, maxTechBase + derived.maxTechSkills + derived.maxTechSkillsHalfMaestria);
+
+  const knownTechSkills = (c.technique?.skills || []).filter(sk => !sk.isMarca && !sk.isVariation).length;
+
+  let maxTechSkillLevel = level >= 17 ? 5 : level >= 13 ? 4 : level >= 9 ? 3 : level >= 5 ? 2 : 1;
+  if (tecLv > 0) {
+    const tecMax = tecLv >= 15 ? 5 : tecLv >= 11 ? 4 : tecLv >= 7 ? 3 : tecLv >= 4 ? 2 : 1;
+    maxTechSkillLevel = Math.max(maxTechSkillLevel, tecMax);
+  }
+
+  // Hit Dice (Multiclasse p. 53: sum dice per owned specialization)
+  const hitDice = { d12: 0, d10: 0, d8: 0 };
+  ownedSpecs.forEach(spName => {
+    const spDef = SPECS[spName];
+    if (spDef && hitDice[spDef.hitDie] !== undefined) {
+      hitDice[spDef.hitDie] += specLevels[spName] || 0;
+    }
+  });
+  hitDice[specDef.hitDie] += derived.extraHitDice;
+
+  // Votos Reference (informational ONLY — NO blocking limit or alert!)
+  const votosLimit = isRestringido ? 0 : maestria;
+
+  const nextLevelXP = level < 20 ? XP_TABLE[level] : XP_TABLE[19];
+
+  // Anatomies / Dadivas reference counts (informational ONLY)
+  const maxAnatomies = c.origin === 'Feto Amaldiçoado Híbrido' ? 1 + Math.floor(level / 5) : 0;
+  const maxDadivas = (restLv > 0 ? Math.floor(restLv / 4) : (c.origin === 'Restringido' ? Math.floor(level / 4) : 0)) + extraDadivaSlots;
+
+  const rdTotal = derived.rd + parseInt(c.rdManual || 0, 10);
+
+  // Per-specialization dynamic progression trackers (pp. 55–123)
+  // Character level by default; spec level ONLY where explicitly stated in book ("nível de <Especialização>")!
+  const supAttrMod = Math.max(0, Math.max(attrs.car.mod, attrs.sab.mod));
+  const supDice = level >= 16 ? '6d10' : level >= 12 ? '6d8' : level >= 8 ? '3d12' : level >= 4 ? '2d12' : '2d6';
+  const supHealMod = (supLv >= 20 ? supAttrMod * 2 : supAttrMod) + (supLv >= 10 ? maestria : 0);
+  const specProgression = {
+    combatStyleSlots: (combLv > 0 ? (1 + (combLv >= 6 ? 1 : 0) + (combLv >= 12 ? 1 : 0)) : 0) + extraCombatStyleSlots,
+    styleScale,
+    preparoMax: combLv > 0 ? combLv + maestria : 0,
+    execSilenciosaDice: combLv > 0 ? `${1 + Math.floor(level / 4)}d8` : '',
+    fundamentoSlots: tecLv > 0 ? (2 + (tecLv >= 6 ? 1 : 0) + (tecLv >= 12 ? 1 : 0) + (tecLv >= 18 ? 1 : 0) + extraFundamentoSlots) : 0,
+    lutManobras: lutLv > 0 ? 2 + (lutLv >= 6 ? 1 : 0) + (lutLv >= 12 ? 1 : 0) + (lutLv >= 18 ? 1 : 0) : 0,
+    lutUnarmedDie: lutLv >= 1 ? (level >= 17 ? '2d8' : level >= 13 ? '2d6' : level >= 9 ? '1d10' : level >= 5 ? '1d8' : '1d6') : '1d4',
+    ctrlActiveMax: ctrlLv > 0 ? 2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0) : 0,
+    ctrlCmdMax: ctrlLv > 0 ? 1 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0) : 0,
+    ctrlEffectiveLv: ctrlLv > 0 ? ctrlLv + Math.floor((level - ctrlLv) / 2) : 0,
+    supHealFormula: supLv > 0 ? `${supDice}${supHealMod ? fmtSign(supHealMod) : ''}` : '',
+    supInspBonus: supLv >= 3 ? (level >= 17 ? 5 : level >= 13 ? 4 : level >= 9 ? 3 : level >= 5 ? 2 : 1) : 0,
+    supMedInfalivelUses: supLv >= 10 ? Math.floor(supLv / 2) + maestria : 0,
+    restSneakDice: restLv >= 2 ? (level >= 15 ? '6d8' : level >= 12 ? '5d8' : level >= 9 ? '4d8' : level >= 6 ? '3d8' : level >= 3 ? '2d8' : '1d8') : ''
+  };
+
+  // Compute Kits de Ferramentas roll bonuses & craft limits (LB pp. 164–167)
+  const maxCraftCost = level >= 16 ? 4 : level >= 11 ? 3 : level >= 6 ? 2 : 1;
+  const kitsComputed = kitSkillMatches.map(({ origIdx, kObj, kDef, ofName, matchedSlot }) => {
+    let rollBonus = attrs.int.mod + halfLevel + (kObj.active !== false ? maestria : 0) + allSkillsMod;
+    let sources = [`INT: ${fmtSign(attrs.int.mod)}`, `½ Nív: +${halfLevel}`, ...(kObj.active !== false ? [`Maestria (Kit): +${maestria}`] : ['Kit inativo'])];
+    if (matchedSlot && skillsComputed[matchedSlot]) {
+      rollBonus = skillsComputed[matchedSlot].total;
+      sources = [...skillsComputed[matchedSlot].sources];
+    } else if (allSkillsMod) {
+      sources.push(`Globais: ${fmtSign(allSkillsMod)}`);
+    }
+    return {
+      idx: origIdx,
+      name: kObj.name,
+      skill: ofName || 'Ofício',
+      rollBonus,
+      sources,
+      craftCds: kDef?.craftCds || kObj.craftCds || null,
+      craftType: kDef?.craftType || kObj.craftType || '',
+      maxCraftCost,
+      buffKind: kDef?.buffKind || kObj.buffKind || 'craft',
+      desc: kObj.desc || kDef?.desc || '',
+      isCustom: !!kObj.isCustom,
+      active: kObj.active !== false
+    };
+  });
+
+  return {
+    level, maestria, halfLevel, isRestringido, specDef,
+    specLevels, ownedSpecs,
+    attrs,
+    levelAttrBudget, levelAttrSpent,
+    pvMax, peMax,
+    rd: rdTotal,
+    integridadeMax: derived.integridadeMax,
+    ca: {
+      total: caTotal,
+      natural: 10,
+      uniform: uniformCA,
+      shield: shieldCA,
+      dex: attrs.des.mod,
+      extra: derived.ca + caExtraManual,
+      penalty: totalEquipPenalty,
+      sources: derivedSources.ca
+    },
+    iniciativa, atencao, movimento,
+    espacosMax, espacosUsed,
+    skills: skillsComputed,
+    extraSkillsFromAttr,
+    aptLevels, aptSources, aptPointsBudget, aptPointsSpent,
+    weaponBonuses,
+    combatStylesActive: Array.from(combatStylesActive),
+    specProgression,
+    extraSkillCost: derived.extraSkillCost,
+    tech: {
+      cd: techCD,
+      attackBonus: techAttackBonus,
+      maxSkills: maxTechSkills,
+      knownSkills: knownTechSkills,
+      maxSkillLevel: maxTechSkillLevel
+    },
+    domain: domainInfo,
+    kitsComputed,
+    kitBuffsCalc: { armM, cookM, activeMeals },
+    specCD,
+    hitDice,
+    votosLimit,
+    activeVotosCount,
+    maxAnatomies,
+    maxDadivas,
+    nextLevelXP,
+    alerts,
+    derivedSources
+  };
+}
