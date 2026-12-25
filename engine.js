@@ -573,6 +573,47 @@ const AURA_ELEMENTS = [
   'Psíquico', 'Queimante', 'Radiante', 'Venenoso'
 ];
 
+const DAMAGE_TYPES_ALL = ['Cortante', 'Perfurante', 'Impacto', ...AURA_ELEMENTS];
+
+const LUTADOR_MANOBRAS_DEF = [
+  { id: 'ajuste', name: 'Ajuste', tier: 'base', desc: 'Soma o Dado de Empolgação no acerto e no dano (antes ou depois da rolagem).' },
+  { id: 'comando', name: 'Comando', tier: 'base', peCost: 1, desc: 'Comanda aliado ≤1,5m a atacar o mesmo alvo como reação (1 PE).' },
+  { id: 'desarme', name: 'Desarme', tier: 'base', desc: 'Soma o Dado de Empolgação no dano; alvo faz Luta vs seu ataque ou larga item.' },
+  { id: 'esquiva', name: 'Esquiva', tier: 'base', isReaction: true, desc: 'Reação: reduz dano corpo-a-corpo em Dado de Empolgação + mod DES.' },
+  { id: 'trabalho_pes', name: 'Trabalho de Pés', tier: 'base', desc: 'Ação bônus: +Dado de Empolgação na CA até o início do próximo turno.' },
+  { id: 'ataque_circular', name: 'Ataque Circular', tier: 'finisher', desc: 'Empolgação 5 → 1: após o 1º ataque, ataca toda criatura em até 3m.' },
+  { id: 'punho_certeiro', name: 'Punho Certeiro', tier: 'finisher', desc: 'Empolgação 5 → 1: próximo ataque conta automaticamente como 20 natural.' },
+  { id: 'quebra_cranio', name: 'Quebra Crânio', tier: 'finisher', desc: 'Empolgação 5 → 1: +2d10 dano (+1d10 nív 6/12/18); TR Fortitude ou Atordoado.' }
+];
+
+const ARTES_COMBATE_DEF = [
+  { id: 'arremesso_agil', name: 'Arremesso Ágil', tier: 'base', cost: 1, desc: 'Ao atacar corpo-a-corpo, gasta 1 Preparo para ataque de arremesso bônus.' },
+  { id: 'distracao_letal', name: 'Distração Letal', tier: 'base', cost: 1, desc: '1 Preparo: se acertar, reduz CA do alvo em seu Bônus de Maestria por 1 rodada.' },
+  { id: 'execucao_silenciosa', name: 'Execução Silenciosa', tier: 'base', cost: 1, rollKind: 'exec', desc: '1 Preparo vs desprevenido: +1d8 dano (+1d8 a cada 4 níveis).' },
+  { id: 'golpe_descendente', name: 'Golpe Descendente', tier: 'base', cost: 1, desc: '1 Preparo corpo-a-corpo: ao acertar, +Maestria CA até próximo turno.' },
+  { id: 'investida_imediata', name: 'Investida Imediata', tier: 'base', cost: 2, desc: '2 Preparo: avança até 4,5m sem ataque de oportunidade e ataca.' },
+  { id: 'avanco_bumerangue', name: 'Avanço Bumerangue', tier: 'adv', cost: 3, desc: '3 Preparo: salta 6m, ataca e retorna (+2 Preparo p/ arremesso).' },
+  { id: 'sombra_descendente', name: 'Sombra Descendente', tier: 'adv', cost: 3, desc: '3 Preparo: avança 6m, ataca e salta 3m (+2 Preparo p/ 2º ataque).' },
+  { id: 'nuvens_espirais', name: 'Nuvens Espirais', tier: 'adv', cost: 2, dmg: '2d10', desc: 'Completa: até 3 golpes (2 Preparo cada), empurra 1,5m e +2d10 Força.' },
+  { id: 'onda_do_dragao', name: 'Onda do Dragão', tier: 'adv', cost: 5, dmg: '5d12', desc: '5 Preparo: vantagem; TR Fortitude ou empurra 6m, +5d12 Força ignorando RD.' },
+  { id: 'saque_devastador', name: 'Saque Devastador', tier: 'adv', cost: 6, dmg: '4d10', desc: 'Bônus prepara; Reação 6 Preparo anula ataque e causa +4d10 ignorando RD.' },
+  { id: 'saque_trovao', name: 'Saque Trovão', tier: 'adv', cost: 6, desc: 'Completa, 6 Preparo: percorre seu movimento atacando quem cruzar.' }
+];
+
+const GOLPE_ESPECIAL_PROPS = [
+  { id: 'sanguinario', name: 'Sanguinário', cost: 2, desc: 'TR Fortitude (CD Espec.) ou Sangramento = Maestria d8.' },
+  { id: 'longo', name: 'Longo', cost: 1, desc: '+1,5m corpo-a-corpo ou +9m distância.' },
+  { id: 'elemental', name: 'Elemental', cost: 3, desc: 'Converte dano p/ elemento escolhido e soma +3d6.' },
+  { id: 'letal', name: 'Letal', cost: 2, desc: 'Margem de crítico -2.' },
+  { id: 'penetrante', name: 'Penetrante', cost: 1, desc: 'Ignora RD = ½ Nível de personagem.' },
+  { id: 'preciso', name: 'Preciso', cost: 1, desc: 'Vantagem no ataque (+2 PE após o 1º uso na rodada).' },
+  { id: 'impactante', name: 'Impactante', cost: 1, desc: 'Empurra 1,5m por 15 de dano (Fortitude metade).' },
+  { id: 'amplo', name: 'Amplo', cost: 2, desc: 'Atinge +1 criatura adicional.' },
+  { id: 'lento', name: 'Lento', cost: -2, desc: 'Exige ação completa.' },
+  { id: 'sacrificio', name: 'Sacrifício', cost: -1, desc: 'Você sofre 15 de dano ao efetuar o golpe.' },
+  { id: 'desfocado', name: 'Desfocado', cost: -1, maxStack: 3, desc: '-4 no acerto (cumulativo até 3×).' }
+];
+
 const ALLY_GRADE_LIMIT = {
   '4º Grau': 0,
   '3º Grau': 1,
@@ -666,7 +707,35 @@ function createDefaultCharacter(overrides = {}) {
       combatStyles: ['Estilo do Duelista'],
       fundamentos: [],
       controladorApogeu: '',
-      golpeElementalTypes: []
+      golpeElementalTypes: [],
+      lutManobras: [],
+      artesAprendidas: [],
+      libertacaoResist: '',
+      empenhoSkills: { lv3: ['', '', ''], lv13: ['', ''], lv17: ['', ''] },
+      clanSkillsMode: 'two',
+      clanSkillsPicked: [],
+      inumakiSkill: 'Persuasão',
+      dedicatedWeapons: [],
+      combateTechWeapons: [],
+      adrenalinaAtletismo: 2,
+      corpoSupremoResist: '',
+      carapacaImmunity: '',
+      armaNaturalAttr: 'for',
+      armaNaturalType: 'Cortante',
+      expandirSkills: [],
+      expandirPlus2: '',
+      taticasDefResist: '',
+      resistenciaElemPicks: ['', ''],
+      dominanciaSkill: '',
+      manipulacaoSkills: ['', '', ''],
+      nivelPerfeitoLv: '',
+      habilidadeFavorita: '',
+      grupoFavorito: '',
+      inovarEstilo: '',
+      novoEstiloCount: 0,
+      trainingTargets: { manejoArma: '', pericia: '', compreensaoApt: '', potFisicoA: 'for', potFisicoB: 'des' },
+      uniformResilienteType: '',
+      shieldIsolanteElem: ''
     },
     spec: overrides.spec || 'Especialista em Técnica',
     primarySpecLevel: null,
@@ -740,6 +809,34 @@ function createDefaultCharacter(overrides = {}) {
     auraConfig: { active: true, element: '' },
     empolgacao: 1,
     nearbyShikis: 0,
+    combatResources: {
+      preparoCur: null,
+      invocPeCur: null,
+      econPeCur: 0,
+      suporteUses: null,
+      medInfalivelUses: null,
+      cargas: {},
+      stacks: {
+        brutalidade: 0,
+        devastacao: 0,
+        velocidade: 0,
+        kokusen: 0,
+        cargasNeg: 0,
+        cargasPos: 0,
+        milagres: 0,
+        jackpotRounds: 0,
+        bolsasSangue: 0,
+        humanosTransf: 0
+      },
+      activeShikis: 0,
+      inspiracaoTier: 0,
+      preparedTechs: ['', '']
+    },
+    concentrarAuraDisabled: [],
+    transferredAura: { name: '', active: false },
+    activeFundamentos: [],
+    aptSpend: { canalizar: 1, cobrir: 1, projetar: 1, er: 1 },
+    nucleusGroup: { groupId: '', role: 'primary', label: 'Núcleo Primário', status: 'active' },
     trainings: {},
     votos: [], // { id, name, type, status, mode, parties, condition, benefit, penalty, effects: [...] }
     activeConditions: [],
@@ -1196,14 +1293,31 @@ function applyDiceModifiers(baseFormula, opts = {}) {
 
 function computeWeaponRoll(w, c, calc) {
   const skName = w.skill || 'Luta';
-  const sk = calc.skills[skName];
   const wb = calc.weaponBonuses || {};
   const props = Array.from(new Set([...(w.cursedProps || []), ...(wb.globalWeaponProps || [])]));
 
-  // Adaptada lets the weapon use best of FOR, DES, or CON (or weapon's own attr if higher)
+  // Adaptada / Técnicas de Combate / Letalidade Cirúrgica
+  let skNameEff = w.skill || 'Luta';
   let attrKey = w.attr || 'for';
   let attrMod = calc.attrs[attrKey]?.mod || 0;
-  if (props.includes('Adaptada')) {
+  const wPropTokTmp = String(w.props || '').toUpperCase().split(/[|,\s]+/).filter(Boolean);
+  const ocW = c.originChoices || {};
+  const isTechWeapon = (ocW.combateTechWeapons || []).includes(w.id);
+  const isDedicatedWeapon = (ocW.dedicatedWeapons || []).includes(w.id);
+  if (isTechWeapon) {
+    skNameEff = 'Feitiçaria';
+    ['int', 'sab'].forEach(k => {
+      if ((calc.attrs[k]?.mod || 0) > (k === 'int' ? -99 : attrMod)) {
+        attrMod = calc.attrs[k].mod;
+        attrKey = k;
+      }
+    });
+  } else if (calc.hasLetalidadeCirurgica && wPropTokTmp.includes('L')) {
+    const carM = calc.attrs.car?.mod ?? -5;
+    const sabM = calc.attrs.sab?.mod ?? -5;
+    attrKey = sabM > carM ? 'sab' : 'car';
+    attrMod = Math.max(carM, sabM);
+  } else if (props.includes('Adaptada')) {
     ['for', 'des', 'con'].forEach(k => {
       if ((calc.attrs[k]?.mod || 0) > attrMod) {
         attrMod = calc.attrs[k].mod;
@@ -1212,7 +1326,8 @@ function computeWeaponRoll(w, c, calc) {
     });
   }
 
-  const wPropTokens = String(w.props || '').toUpperCase().split(/[|,\s]+/).filter(Boolean);
+  const sk = calc.skills[skNameEff];
+  const wPropTokens = wPropTokTmp;
   const isRanged = !!w.ranged || (w.cat || '').includes('Distância') || (w.cat || '').includes('Arremesso');
   const isThrown = (w.cat || '').includes('Arremesso');
   const isTwoHandOnly = wPropTokens.includes('D');
@@ -1306,6 +1421,34 @@ function computeWeaponRoll(w, c, calc) {
       if (Math.max(curSides, minSides) >= 8) extraUnarmedFlat += 2;
       else minSides = Math.max(minSides, 8);
     }
+    if (wb.unarmedOverride?.dmg) {
+      baseDmg = wb.unarmedOverride.dmg;
+      breakdown.push(`Transformação: ${wb.unarmedOverride.dmg} ${wb.unarmedOverride.dmgType || ''}`);
+    }
+  }
+  // Dedicação em Arma (+1 passo de dado)
+  if (isDedicatedWeapon) {
+    autoDieSteps += 1;
+    breakdown.push('Dedicação em Arma: +1 passo');
+  }
+  // Treino: Manejo de Arma (alvo escolhido)
+  if (ocW.trainingTargets?.manejoArma && ocW.trainingTargets.manejoArma === w.name) {
+    const tma = c.trainings?.manejo_arma || [];
+    if (tma[0] && w.hasMaestria !== false) { autoHit += 1; autoDmg += 1; breakdown.push('Manejo de Arma (1ª): +1/+1'); }
+    if (tma[2]) { autoHit += 1; autoDmg += 2; breakdown.push('Manejo de Arma (3ª): +1/+2'); }
+  }
+  // Melee & Firearm & Power Attack toggles
+  if (!isRanged && wb.meleeDice) {
+    autoDice += wb.meleeDice;
+    breakdown.push(`Corpo-a-corpo: +${wb.meleeDice} dado(s)`);
+  }
+  if (isRanged && wb.rangedPowerAttack) {
+    autoHit -= 5; autoDmg += 10;
+    breakdown.push('Atirador Preciso: -5 acerto / +10 dano');
+  }
+  if (wb.correrEAtirar && w.group === 'Tiro') {
+    autoDice += 1;
+    breakdown.push('Correr e Atirar: +1 dado (arma de fogo)');
   }
 
   // Combate Amaldiçoado (Especialista em Técnica): +Maestria damage when using Feitiçaria with weapon
@@ -1338,6 +1481,25 @@ function computeWeaponRoll(w, c, calc) {
   if (calc.aura?.absorcaoDice && baseDmg !== '-') {
     extraTerms.push(calc.aura.absorcaoDice);
     breakdown.push(`Absorção Elemental: +${calc.aura.absorcaoDice}`);
+  }
+  if (calc.concentrarAura?.bonusDice && baseDmg !== '-') {
+    extraTerms.push(calc.concentrarAura.bonusDice);
+    breakdown.push(`Concentrar Aura (${calc.concentrarAura.disabledList.length}): +${calc.concentrarAura.bonusDice} Força`);
+  }
+  if (!isRanged && wb.meleeExtraTerms?.length && baseDmg !== '-') {
+    extraTerms.push(...wb.meleeExtraTerms);
+    breakdown.push(`Revestimento Corpo-a-corpo: +${wb.meleeExtraTerms.join(' +')}`);
+  }
+  if (wb.weaponExtraTerms?.length && baseDmg !== '-') {
+    extraTerms.push(...wb.weaponExtraTerms);
+    breakdown.push(`Imbuir Arma: +${wb.weaponExtraTerms.join(' +')}`);
+  }
+  if (wb.imobilizacaoDie && baseDmg !== '-') {
+    extraTerms.push(wb.imobilizacaoDie);
+    breakdown.push(`Téc. Imobilização: +${wb.imobilizacaoDie}`);
+  }
+  if (wb.unarmedOverride?.dmgType && baseDmg !== '-' && !calc.aura?.active && String(w.dmg || '').startsWith('Desarmado')) {
+    effectiveType = wb.unarmedOverride.dmgType;
   }
 
   if (autoDice) breakdown.push(`Auto/Efeitos: ${fmtSign(autoDice)} dado(s)`);
@@ -1378,16 +1540,23 @@ function computeWeaponRoll(w, c, calc) {
     effectiveType,
     crit,
     attrKey,
+    critExtraDice: (wb.critExtraDice || 0) + (props.includes('Destruidora') ? 1 : 0),
     isManual,
     breakdown
   };
 }
 
 function computeTechSkillDamage(sk, c, calc) {
-  const base = String(sk.dmg || '').trim();
+  let base = String(sk.dmg || '').trim();
   const manual = String(sk.manualDmgOverride || '').trim();
   const wb = calc.weaponBonuses || {};
   const breakdown = [];
+  if (normalizePt(sk.name || '') === 'toque transfigurador' && (calc.tech?.toqueTier || 0) > 0) {
+    const tTier = calc.tech.toqueTier;
+    const tMod = calc.attrs[c.technique?.keyAttr || 'int']?.mod || 0;
+    base = tTier >= 3 ? `3d10${fmtSign(tMod * 2)}` : tTier === 2 ? `3d6${fmtSign(tMod)}` : `1d10${fmtSign(tMod)}`;
+    breakdown.push(`Transfiguração Aprimorada (Tier ${tTier})`);
+  }
 
   if (!base && !manual) {
     return { dmgFormula: '', autoDmgFormula: '', isManual: false, breakdown: [] };
@@ -1660,6 +1829,44 @@ function formatEffectBadge(eff) {
     case 'familiaridadeTecnica': return `Familiaridade (-½M custo ou +2d)`;
     case 'combateAmaldicoado': return `+Maestria dano c/ Feitiçaria`;
     case 'skillReplaceAttrIfHigher': return `${eff.target}: usa ${String(eff.attr || 'des').toUpperCase()} se maior`;
+    case 'grantImmunity': return `Imune: ${eff.target}`;
+    case 'grantResistance': return `${eff.target}`;
+    case 'grantNote': return `${eff.value}`;
+    case 'critExtraDice': return `+${eff.value || 1}d Crítico`;
+    case 'corpoSupremoRD': return `RD Nív. Fís.+${eff.target || 'Esc.'} (½Nív demais)`;
+    case 'furiaVinganca': return `Fúria: +Nív. Dano / +4 CA`;
+    case 'brutalidadeSanguinaria': return `Brut. Sang.: +1 acerto/stack`;
+    case 'armasAbsolutas': return `Armas Absolutas`;
+    case 'posturaDevastacao': return `Devastação: +1 acerto/-2 RD por golpe`;
+    case 'controladorMelhoria': return `Melhoria: ${eff.target}`;
+    case 'shikiGlobalCritDice': return `Invoc.: +${eff.value || 2}d Crítico`;
+    case 'expandirRepertorio': return `Expandir (Maestria perícias + 1× +2)`;
+    case 'letalidadeCirurgica': return `Letalidade: CAR/SAB armas leves`;
+    case 'inimigoComum': return `Inimigo Comum: +⌊M/2⌋ acerto/dano`;
+    case 'freeMartialTechs': return `+${eff.value || 2} Téc. Marciais`;
+    case 'adrenalinaIntensificadora': return `+4 Atl./Acr. (Surto)`;
+    case 'rangedPowerAttack': return `-5 acerto / +10 dano (dist.)`;
+    case 'correrEAtirar': return `+DES RD & +1d arma de fogo`;
+    case 'imobilizacaoDice': return `+1d6..4d6 (alvo agarrado)`;
+    case 'investidaAprimorada': return `+3m mov. & +M acerto (investida)`;
+    case 'nocaoPreparacao': return `+2..+5 TR vs aptidões`;
+    case 'concentrarAura': return `Desabilita auras → +1d8 Força/cada`;
+    case 'transferenciaAura': return `Transferir Aura`;
+    case 'auraContencao': return `+3 Atletismo agarrar`;
+    case 'seisOlhosCostRed': return `-⌊Apt.Energ./2⌋ PE (mín. 1)`;
+    case 'toqueTier': return `Toque Transf. Tier ${eff.value}`;
+    case 'meleeDice': return `+${eff.value || 1}d corpo-a-corpo`;
+    case 'meleeExtraDie': return `+${eff.value} corpo-a-corpo`;
+    case 'weaponExtraDie': return `+${eff.value} arma`;
+    case 'revestimentoGelo': return `+1d10 Cong. / +4 RD`;
+    case 'revestimentoEspinhos': return `+1d10 Perf. / espinhos`;
+    case 'acumuloVelocidade': return `+3m × acúmulos`;
+    case 'unarmedOverride': return `Desarm.: ${eff.dmg} ${eff.dmgType || ''}`;
+    case 'doubleInfinito': return `Dobra CA/RD do Infinito`;
+    case 'jackpotActive': return `Jackpot: PE máx. & +2 ER`;
+    case 'armaNatural': return `Arma Natural (1d6→2d6)`;
+    case 'carapacaLv10Immunity': return `Nív. 10: Imunidade física`;
+    case 'indulgenteFeiticaria': return `RD 6/10/12 vs técnicas`;
     default: return '';
   }
 }
@@ -1743,6 +1950,7 @@ function computeShikigami(sh, charCalc) {
     if (sm.pvBonus) derived.pvMax += sm.pvBonus;
     if (sm.movBonus) derived.mov += sm.movBonus;
     if (sm.critBonus) { combat.critBonus += sm.critBonus; combat.sources.push(`Crítico Aprimorado: -${sm.critBonus}`); }
+    if (sm.critDice) { combat.critDice = (combat.critDice || 0) + sm.critDice; combat.sources.push(`Crítico Brutal: +${sm.critDice}d`); }
     if (sh.melhoriaActive !== false && Array.isArray(sm.melhorias)) {
       sm.melhorias.forEach(mName => {
         if (mName === 'Agressividade') {
@@ -1785,6 +1993,16 @@ function computeShikigami(sh, charCalc) {
     attrs[a.key].mod = calcMod(attrs[a.key].total);
   });
 
+  // Fantoche Supremo (Controlador Nív 10)
+  let fantocheCost = 0;
+  if (sh.isFantocheSupremo) {
+    derived.pvMax += maestria * 5;
+    derived.ca += maestria * 2;
+    derived.mov += 4.5;
+    fantocheCost = 10;
+    combat.sources.push(`Fantoche Supremo: +${maestria*5} PV, +${maestria*2} CA, +4,5m (+10 PE)`);
+  }
+  const econCostRed = sh.isEconomica ? 2 : 0;
   const rawPV = g.pvBase + attrs.con.total * g.mult;
   const pvMax = Math.max(5, Math.round(rawPV / 5) * 5) + parseInt(sh.pvBonus || 0, 10) + derived.pvMax;
   const caAttr = sh.caAttr || 'des';
@@ -1792,15 +2010,17 @@ function computeShikigami(sh, charCalc) {
   const movAttr = sh.movAttr || 'des';
   const mov = Math.max(0, 6 + 1.5 * attrs[movAttr].mod + parseFloat(sh.movBonus || 0) + derived.mov);
   const rd = parseInt(sh.rdBonus || 0, 10) + derived.rd;
-  const cost = Math.max(0, g.cost + parseInt(sh.extraCost || 0, 10));
+  const cost = Math.max(0, g.cost + parseInt(sh.extraCost || 0, 10) + fantocheCost - econCostRed);
   const spentPts = ATTRS.reduce((acc, a) => acc + (attrs[a.key].base - 8), 0);
 
   const ownedSkills = Array.isArray(sh.skills) ? sh.skills : [];
+  const specSkills = Array.isArray(sh.especialistaSkills) ? sh.especialistaSkills : [];
   const skills = {};
   SKILLS_DEF.forEach(s => {
-    const trained = ownedSkills.includes(s.name);
-    const total = attrs[s.attr].mod + halfLevel + (trained ? maestria : 0) + (skillAuto[s.name] || 0) + allSkillsMod;
-    skills[s.name] = { name: s.name, attr: s.attr, trained, total };
+    const isSpec = specSkills.includes(s.name) && !s.noEspec;
+    const trained = ownedSkills.includes(s.name) || isSpec;
+    const total = attrs[s.attr].mod + halfLevel + (trained ? maestria : 0) + (isSpec ? Math.floor(maestria / 2) : 0) + (skillAuto[s.name] || 0) + allSkillsMod;
+    skills[s.name] = { name: s.name, attr: s.attr, trained, especialista: isSpec, total };
   });
 
   const actionsComputed = (sh.actionsList || []).map(act => {
@@ -1821,12 +2041,19 @@ function computeShikigami(sh, charCalc) {
         })
       : { primary: '', display: '' };
     const manual = String(act.manualDmgOverride || '').trim();
+    const actIdx = (sh.actionsList || []).indexOf(act);
+    const baseActCost = parseInt(act.cost || 0, 10) || 0;
+    const effActCost = (sh.otimizadaActionIdx !== undefined && sh.otimizadaActionIdx !== null && Number(sh.otimizadaActionIdx) === actIdx && baseActCost > 0)
+      ? Math.max(0, baseActCost - Math.floor(maestria / 2))
+      : baseActCost;
     return {
       hitBonus,
       dmgFormula: manual || autoRes.primary,
       autoDmgFormula: autoRes.display,
       isManual: manual.length > 0,
       crit: clamp((parseInt(act.crit || 20, 10)) - combat.critBonus, 1, 20),
+      critDice: combat.critDice || 0,
+      effectiveCost: effActCost,
       attrKey: aKey
     };
   });
@@ -1838,7 +2065,7 @@ function computeShikigami(sh, charCalc) {
   };
 }
 
-function computeSheet(c) {
+function computeSheet(c, sharedNucleusBonuses = null) {
   const specDef = SPECS[c.spec] || SPECS['Lutador'];
   const specLevels = {};
   const mcList = Array.isArray(c.multiclass) ? c.multiclass.filter(m => m && SPECS[m.spec]) : [];
@@ -1998,6 +2225,14 @@ function computeSheet(c) {
     massiveDmg: 0,
     extraDiceTerms: [],
     globalWeaponProps: [],
+    critExtraDice: 0,
+    meleeDice: 0,
+    meleeExtraTerms: [],
+    weaponExtraTerms: [],
+    unarmedOverride: null,
+    rangedPowerAttack: false,
+    correrEAtirar: false,
+    imobilizacaoDie: '',
     groups: {}, // group -> { hit, dmg }
     groupDice: {},
     groupDieSteps: {},
@@ -2022,7 +2257,36 @@ function computeSheet(c) {
   let hasPunhosDestruidores = false;
   let hasCombateAmaldicoado = false;
   const autoAllyGrants = [];
-  const shikiMods = { pvBonus: 0, movBonus: 0, critBonus: 0, melhorias: [], concentrarPoder: false };
+  const shikiMods = { pvBonus: 0, movBonus: 0, critBonus: 0, critDice: 0, melhorias: [], concentrarPoder: false };
+  const immunities = [];
+  let seisOlhosCostRed = 0;
+  let toqueTier = 0;
+  let doubleInfinito = false;
+  let jackpotActive = false;
+  let hasLetalidadeCirurgica = false;
+  let hasArmaNatural = false;
+  let hasCarapacaMutante = false;
+  let freeMartialTechs = 0;
+  let hasFuriaVinganca = false;
+  let hasBrutSanguinaria = false;
+  let hasPosturaDevastacao = false;
+  let hasInimigoComum = false;
+  let hasAdrenalinaInt = false;
+  let hasCorrerEAtirar = false;
+  let hasInvestidaAprim = false;
+  let hasExpandirRepertorio = false;
+  let hasCorpoSupremoRD = false;
+  let corpoSupremoChoice = '';
+  let hasIndulgenteFeit = false;
+  let hasNocaoPrep = false;
+  let hasConcentrarAura = false;
+  let infinitioScaleActive = false;
+  let crObj = c.combatResources || {};
+  let crStacks = crObj.stacks || {};
+  // Forma de Vida Sintética (Corpo Amaldiçoado Mutante)
+  if (c.origin === 'Corpo Amaldiçoado Mutante') {
+    immunities.push('Venenoso / Envenenado (Forma de Vida Sintética)');
+  }
   const postAptHooks = [];
   const postAttrHooks = [];
   let hasErguerGuarda = false;
@@ -2335,7 +2599,7 @@ function computeSheet(c) {
         break;
       }
       case 'caAddMaestriaIfMartial': {
-        const hasMartial = (c.weapons || []).some(w => w.equipped && ((w.cat || '').includes('Marcial') || w.skill === 'Luta'));
+        const hasMartial = (c.weapons || []).some(w => w.equipped && ((w.cat || '').includes('Marcial') || w.skill === 'Luta' || (oc.dedicatedWeapons || []).includes(w.id)));
         if (hasMartial) {
           derived.ca += maestria;
           derivedSources.ca.push(`${sourceLabel}: +${maestria}`);
@@ -2675,6 +2939,103 @@ function computeSheet(c) {
         }
         break;
       }
+      case 'grantImmunity': {
+        if (eff.target && !immunities.includes(eff.target)) immunities.push(eff.target);
+        break;
+      }
+      case 'grantResistance': {
+        if (eff.target && !resistances.includes(eff.target)) resistances.push(eff.target);
+        break;
+      }
+      case 'grantNote': {
+        if (eff.value && !resistances.includes(eff.value)) resistances.push(eff.value);
+        break;
+      }
+      case 'critExtraDice': {
+        weaponBonuses.critExtraDice += Number(eff.value) || 1;
+        break;
+      }
+      case 'corpoSupremoRD': {
+        hasCorpoSupremoRD = true;
+        corpoSupremoChoice = eff.target && eff.target !== '$choice' ? eff.target : (oc.corpoSupremoResist || '');
+        break;
+      }
+      case 'furiaVinganca': { hasFuriaVinganca = true; break; }
+      case 'brutalidadeSanguinaria': { hasBrutSanguinaria = true; break; }
+      case 'armasAbsolutas': {
+        applyEffect({ type: 'dmgDieStep', value: 1 }, sourceLabel);
+        applyEffect({ type: 'allHitBonus', value: 2 }, sourceLabel);
+        break;
+      }
+      case 'posturaDevastacao': { hasPosturaDevastacao = true; break; }
+      case 'controladorMelhoria': {
+        const mn = eff.target && eff.target !== '$choice' ? eff.target : '';
+        if (mn && !shikiMods.melhorias.includes(mn)) shikiMods.melhorias.push(mn);
+        break;
+      }
+      case 'shikiGlobalCritDice': {
+        shikiMods.critDice += Number(eff.value) || 2;
+        break;
+      }
+      case 'expandirRepertorio': { hasExpandirRepertorio = true; break; }
+      case 'letalidadeCirurgica': { hasLetalidadeCirurgica = true; break; }
+      case 'inimigoComum': { hasInimigoComum = true; break; }
+      case 'freeMartialTechs': { freeMartialTechs += Number(eff.value) || 2; break; }
+      case 'adrenalinaIntensificadora': { hasAdrenalinaInt = true; break; }
+      case 'rangedPowerAttack': { weaponBonuses.rangedPowerAttack = true; break; }
+      case 'correrEAtirar': { hasCorrerEAtirar = true; weaponBonuses.correrEAtirar = true; break; }
+      case 'imobilizacaoDice': {
+        const imD = level >= 18 ? '4d6' : level >= 12 ? '3d6' : level >= 6 ? '2d6' : '1d6';
+        weaponBonuses.imobilizacaoDie = imD;
+        break;
+      }
+      case 'investidaAprimorada': { hasInvestidaAprim = true; break; }
+      case 'nocaoPreparacao': { hasNocaoPrep = true; break; }
+      case 'concentrarAura': { hasConcentrarAura = true; break; }
+      case 'transferenciaAura': { break; }
+      case 'auraContencao': {
+        if (skillAuto['Atletismo']) skillAuto['Atletismo'].sources.push(`${sourceLabel}: +3 Agarrar`);
+        break;
+      }
+      case 'seisOlhosCostRed': { seisOlhosCostRed = 1; break; }
+      case 'toqueTier': { toqueTier = Math.max(toqueTier, Number(eff.value) || 0); break; }
+      case 'meleeDice': { weaponBonuses.meleeDice += Number(eff.value) || 1; break; }
+      case 'meleeExtraDie': { if (eff.value) weaponBonuses.meleeExtraTerms.push(eff.value); break; }
+      case 'weaponExtraDie': { if (eff.value) weaponBonuses.weaponExtraTerms.push(eff.value); break; }
+      case 'revestimentoGelo': {
+        if (oc.revestimentoGeloMode === 'armadura') {
+          derived.rd += 4;
+          derivedSources.rd.push(`${sourceLabel} (Armadura): +4`);
+        } else {
+          weaponBonuses.meleeExtraTerms.push('1d10 Congelante');
+        }
+        break;
+      }
+      case 'revestimentoEspinhos': {
+        if (oc.revestimentoEspinhosMode === 'armadura') {
+          resistances.push('Espinhos (Armadura): atacante corpo-a-corpo sofre dano');
+        } else {
+          weaponBonuses.meleeExtraTerms.push('1d10 Perfurante');
+        }
+        break;
+      }
+      case 'acumuloVelocidade': {
+        const vst = clamp(parseInt(crStacks.velocidade || 0, 10) || 0, 0, 10);
+        if (vst > 0) {
+          derived.movimento += vst * 3;
+          derivedSources.movimento.push(`${sourceLabel} (${vst}×): +${vst * 3}m`);
+        }
+        break;
+      }
+      case 'unarmedOverride': {
+        weaponBonuses.unarmedOverride = { dmg: eff.dmg || '1d6', dmgType: eff.dmgType || 'Perfurante' };
+        break;
+      }
+      case 'doubleInfinito': { doubleInfinito = true; break; }
+      case 'jackpotActive': { jackpotActive = true; break; }
+      case 'armaNatural': { hasArmaNatural = true; break; }
+      case 'carapacaLv10Immunity': { hasCarapacaMutante = true; break; }
+      case 'indulgenteFeiticaria': { hasIndulgenteFeit = true; break; }
       case 'redeDeteccao': {
         const ns = clamp(parseInt(c.nearbyShikis || 0, 10) || 0, 0, 10);
         if (ns > 0) {
@@ -2714,9 +3075,25 @@ function computeSheet(c) {
     effs.forEach(ef => applyEffect(ef.type === 'grantAlly' ? { ...ef, _sourceKey: t.allyKey || `talent:${ti}:${t.name}` } : ef, `Talento (${t.name})`));
   });
 
-  // Apply Aptitudes
+  // Pre-scan Concentrar Aura so disabled Aura aptitudes are truly suppressed this round
+  const ownConcentrarAura = (c.aptitudes || []).some(a => a && a.name === 'Concentrar Aura' && a.active !== false);
+  const ownedAuraApts = (c.aptitudes || []).filter(a => {
+    if (!a || a.name === 'Concentrar Aura' || a.name === 'Transferência de Aura') return false;
+    const def = (window.CATALOG?.aptitudes || []).find(x => x.name === a.name);
+    return (a.category || def?.category || '') === 'Aura';
+  }).map(a => a.name);
+  const maxConcentrarPre = 1 + (parseInt(c.aptitudeLevels?.energia || 0, 10));
+  const concDisabledValid = ownConcentrarAura
+    ? Array.from(new Set((c.concentrarAuraDisabled || []).filter(n => ownedAuraApts.includes(n)))).slice(0, maxConcentrarPre)
+    : [];
+  const concDisabledSet = new Set(concDisabledValid);
+  const transferredOutName = (c.transferredAura?.active && c.transferredAura?.name) ? c.transferredAura.name : '';
+
+  // Apply Aptitudes (skipping any suppressed by Concentrar Aura or Transferência de Aura)
   (c.aptitudes || []).forEach(a => {
     if (a.active === false) return;
+    if (concDisabledSet.has(a.name)) return;
+    if (transferredOutName && a.name === transferredOutName) return;
     const effs = resolveItemEffects('aptitude', a, c.spec);
     effs.forEach(ef => applyEffect(ef, `Aptidão (${a.name})`));
   });
@@ -3245,6 +3622,138 @@ function computeSheet(c) {
     applyEffect({ type: 'weaponAllBonus', hit: 5, dmg: Math.floor(level / 2) }, 'Libertação do Destino');
   }
 
+  // v2.6 Amplificação do Infinito (doubles Infinito CA & RD)
+  if (doubleInfinito && infinitioScaleActive) {
+    const infV = level >= 17 ? 10 : level >= 13 ? 8 : level >= 9 ? 6 : level >= 5 ? 4 : 2;
+    derived.ca += infV;
+    derived.rd += infV;
+    derivedSources.ca.push(`Amplificação do Infinito: +${infV}`);
+    derivedSources.rd.push(`Amplificação do Infinito: +${infV}`);
+  }
+  // v2.6 Controlador Apogeu (Controle Sintonizado)
+  if (ctrlLv >= 10 && oc.controladorApogeu === 'Controle Sintonizado') {
+    const maxAct = 2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0);
+    const actSh = clamp(parseInt(crObj.activeShikis || 0, 10) || 0, 0, maxAct);
+    if (actSh > 0) {
+      applyEffect({ type: 'allHitBonus', value: actSh }, `Controle Sintonizado (${actSh} inv.)`);
+      applyEffect({ type: 'allDmgBonus', value: actSh }, `Controle Sintonizado (${actSh} inv.)`);
+    }
+  }
+  // v2.6 Lutador: Corpo Supremo (full level physical + chosen type RD, half level others)
+  if (hasCorpoSupremoRD) {
+    derived.rd += halfLevel;
+    rdFisicaExtra += level - halfLevel;
+    derivedSources.rd.push(`Corpo Supremo (demais): +${halfLevel}`);
+    const csPick = corpoSupremoChoice || oc.corpoSupremoResist;
+    if (csPick) resistances.push(`RD ${level} vs ${csPick} (Corpo Supremo)`);
+    resistances.push(`RD Físico Total = ${level} (Corpo Supremo)`);
+  }
+  if (hasFuriaVinganca) {
+    derived.ca += 4;
+    derivedSources.ca.push('Fúria da Vingança: +4');
+    applyEffect({ type: 'allDmgBonus', value: level }, 'Fúria da Vingança');
+  }
+  if (hasBrutSanguinaria && hasEstadoBrutalidade) {
+    const bs = clamp(parseInt(crStacks.brutalidade || 0, 10) || 0, 0, halfLevel);
+    if (bs > 0) applyEffect({ type: 'allHitBonus', value: bs }, `Brutalidade Sanguinária (${bs})`);
+  }
+  if (hasPosturaDevastacao) {
+    const dv = clamp(parseInt(crStacks.devastacao || 0, 10) || 0, 0, 20);
+    if (dv > 0) {
+      applyEffect({ type: 'allHitBonus', value: dv }, `Postura da Devastação (${dv})`);
+      weaponBonuses.sources.push(`Devastação ignora ${dv * 2} RD`);
+    }
+  }
+  if (hasInimigoComum) {
+    const icB = Math.floor(maestria / 2);
+    applyEffect({ type: 'allHitBonus', value: icB }, 'Inimigo Comum');
+    applyEffect({ type: 'allDmgBonus', value: icB }, 'Inimigo Comum');
+  }
+  if (hasInvestidaAprim) {
+    derived.movimento += 3;
+    derivedSources.movimento.push('Investida Aprimorada: +3m');
+    applyEffect({ type: 'allHitBonus', value: maestria }, 'Investida Aprimorada');
+  }
+  if (hasAdrenalinaInt && (hasSurtoAdrenalina || hasAdrenalinaAbsoluta)) {
+    const atlP = clamp(parseInt(oc.adrenalinaAtletismo ?? 2, 10) || 0, 0, 4);
+    const acrP = 4 - atlP;
+    if (atlP) applyEffect({ type: 'skillBonus', target: 'Atletismo', value: atlP }, 'Adrenalina Intensificadora');
+    if (acrP) applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: acrP }, 'Adrenalina Intensificadora');
+  }
+  // v2.6 Esp. Técnica Foco: Refino (+1 hab/apt), Resistência Elemental, Clã Gojo
+  if (tecLv >= 10 && oc.focoAmaldicoado === 'Refino') {
+    freeTechSkillsBonus += 1;
+  }
+  if (ownedSpecAbNames.has('Resistência Elemental')) {
+    (oc.resistenciaElemPicks || []).filter(Boolean).forEach(el => resistances.push(`Resistência: ${el} (Resistência Elemental)`));
+  }
+  if (hasExpandirRepertorio) {
+    (oc.expandirSkills || []).filter(Boolean).slice(0, maestria).forEach(sk => applyEffect({ type: 'skillGrantMaestria', target: sk }, 'Expandir Repertório'));
+    if (oc.expandirPlus2) applyEffect({ type: 'skillBonus', target: oc.expandirPlus2, value: 2 }, 'Expandir Repertório');
+  }
+  if (ownedSpecAbNames.has('Táticas Defensivas') && oc.taticasDefResist) {
+    resistances.push(`Resistência: ${oc.taticasDefResist} (Táticas Defensivas)`);
+  }
+  if (restLv >= 20) {
+    resistances.push('Resistência: Dano Físico (Libertação do Destino)');
+    if (oc.libertacaoResist) resistances.push(`Resistência: ${oc.libertacaoResist} (Libertação do Destino)`);
+  }
+  // v2.6 Origens & Clãs choices
+  if (c.origin === 'Sem Técnica') {
+    const es = oc.empenhoSkills || {};
+    if (level >= 3) (es.lv3 || []).filter(Boolean).slice(0, 3).forEach(sk => applyEffect({ type: 'skillBonus', target: sk, value: 1 }, 'Empenho Implacável (Nív 3)'));
+    if (level >= 13) (es.lv13 || []).filter(Boolean).slice(0, 2).forEach(sk => applyEffect({ type: 'skillBonus', target: sk, value: 2 }, 'Empenho Implacável (Nív 13)'));
+    if (level >= 17) (es.lv17 || []).filter(Boolean).slice(0, 2).forEach(sk => applyEffect({ type: 'skillBonus', target: sk, value: 3 }, 'Empenho Implacável (Nív 17)'));
+  }
+  if (c.origin === 'Herdado') {
+    const clanDef = CLANS[c.clan];
+    const cPicked = (oc.clanSkillsPicked || []).filter(Boolean);
+    if (oc.clanSkillsMode === 'one' && cPicked[0]) {
+      applyEffect({ type: 'skillGrantEspecialista', target: cPicked[0] }, `Maestrias de Clã (${c.clan})`);
+    } else if (cPicked.length) {
+      cPicked.slice(0, 2).forEach(sk => applyEffect({ type: 'skillGrantMaestria', target: sk }, `Maestrias de Clã (${c.clan})`));
+    }
+    if (c.clan === 'Clã Gojo') {
+      freeTechSkillsBonus += 1 + Math.floor(level / 5);
+    } else if (c.clan === 'Clã Inumaki' && oc.inumakiSkill) {
+      resistances.push(`Vantagem: ${oc.inumakiSkill} (Clã Inumaki)`);
+    }
+  }
+  if (hasCarapacaMutante && level >= 10 && oc.carapacaImmunity) {
+    immunities.push(`${oc.carapacaImmunity} (Carapaça Mutante)`);
+  }
+  if (hasIndulgenteFeit) {
+    const indRd = level >= 15 ? 12 : level >= 10 ? 10 : 6;
+    const indTr = level >= 15 ? '+2 Fort./Refl./Vont.' : '+1 Vontade';
+    resistances.push(`RD ${indRd} & ${indTr} vs Técnicas (Indulgente)`);
+  }
+  if (hasNocaoPrep) {
+    const npB = 2 + (level >= 19 ? 3 : level >= 14 ? 2 : level >= 9 ? 1 : 0);
+    resistances.push(`+${npB} TR vs Aptidões (Noção e Preparação)`);
+  }
+  // v2.6 Uniform Resiliente / Shield Isolante / Treino de Perícia
+  if ((c.uniform?.props || []).includes('Resiliente') && oc.uniformResilienteType) {
+    resistances.push(`Resistência: ${oc.uniformResilienteType} (Uniforme Resiliente)`);
+  }
+  if ((c.shield?.props || []).includes('Isolante') && oc.shieldIsolanteElem) {
+    resistances.push(`RD Escudo vs ${oc.shieldIsolanteElem} (Escudo Isolante)`);
+  }
+  if (oc.trainingTargets?.pericia) {
+    const tp = c.trainings?.pericia || [];
+    const skT = oc.trainingTargets.pericia;
+    if (tp[0]) applyEffect({ type: 'skillUpgrade', target: skT }, 'Treino de Perícia (1ª)');
+    if (tp[2]) applyEffect({ type: 'skillUpgrade', target: skT }, 'Treino de Perícia (3ª)');
+  }
+  // v2.6 Shared Nucleus Bonuses (Corpo Amaldiçoado Mutante linked sheets)
+  if (sharedNucleusBonuses) {
+    if (sharedNucleusBonuses.hasNucleosReforcados) {
+      derived.integridadeMax += 15;
+      derivedSources.integridadeMax.push('Núcleos Reforçados (compartilhado): +15');
+    }
+    (sharedNucleusBonuses.immunities || []).forEach(im => { if (!immunities.includes(im)) immunities.push(im); });
+    (sharedNucleusBonuses.doubleSkills || []).forEach(sk => { if (skillAuto[sk]) skillAuto[sk].doubleMaestria = true; });
+  }
+
   // Finalize Attributes
   ATTRS.forEach(a => {
     const at = attrs[a.key];
@@ -3372,6 +3881,10 @@ function computeSheet(c) {
   }
 
   const caExtraManual = parseInt(c.caExtraManual || 0, 10);
+  if (hasCorrerEAtirar && attrs.des.mod > 0) {
+    derived.rd += attrs.des.mod;
+    derivedSources.rd.push(`Correr e Atirar (DES): +${attrs.des.mod}`);
+  }
   const caTotal = 10 + uniformCA + shieldCA + attrs.des.mod + derived.ca + caExtraManual;
 
   // Finalize PV Max (Multiclasse p. 53: secondary specs grant subsequent-level PV, NOT first-level pvBase)
@@ -3513,9 +4026,14 @@ function computeSheet(c) {
   } else if (specDef.maxTechFormula === 'halfOrAttrMaestria') {
     maxTechBase = Math.max(attrs.for.mod, attrs.des.mod) + maestria;
   }
-  const maxTechSkills = c.origin === 'Sem Técnica' || isRestringido
-    ? 0
-    : Math.max(0, maxTechBase + derived.maxTechSkills + derived.maxTechSkillsHalfMaestria + freeTechSkillsBonus);
+  const hasDominioSimples = (c.aptitudes || []).some(a => a && a.name === 'Domínio Simples');
+  const isEstiloMarcial = isRestringido;
+  const isNovoEstilo = c.origin === 'Sem Técnica';
+  const maxTechSkills = isRestringido
+    ? Math.max(0, 2 + Math.floor(level / 3) + freeMartialTechs + derived.maxTechSkills)
+    : c.origin === 'Sem Técnica'
+      ? (hasDominioSimples && level >= 4 ? (1 + Math.floor((level - 4) / 4) + (parseInt(oc.novoEstiloCount || 0, 10) || 0) + freeTechSkillsBonus) : 0)
+      : Math.max(0, maxTechBase + derived.maxTechSkills + derived.maxTechSkillsHalfMaestria + freeTechSkillsBonus);
 
   const knownTechSkills = (c.technique?.skills || []).filter(sk => !sk.isMarca && !sk.isVariation).length;
 
@@ -3616,7 +4134,27 @@ function computeSheet(c) {
     rdRangedExtra,
     rdAlma,
     resistances,
+    immunities,
     aura: auraState,
+    concentrarAura: {
+      owned: ownConcentrarAura || hasConcentrarAura,
+      max: 1 + (aptLevels.energia || 0),
+      availableAuras: ownedAuraApts,
+      disabledList: concDisabledValid,
+      bonusDice: concDisabledValid.length > 0 ? `${concDisabledValid.length}d8` : ''
+    },
+    armaNatural: hasArmaNatural ? {
+      attr: oc.armaNaturalAttr === 'des' ? 'des' : 'for',
+      type: oc.armaNaturalType || 'Cortante',
+      dmg: level >= 18 ? '2d6' : level >= 12 ? '1d10' : level >= 6 ? '1d8' : '1d6'
+    } : null,
+    invocPeMax: ctrlLv >= 4 ? maestria : 0,
+    ctrlApogeu: ctrlLv >= 10 ? (oc.controladorApogeu || '') : '',
+    ctrlCmdBonus: (ctrlLv >= 10 && oc.controladorApogeu === 'Controle Disperso') ? 1 : 0,
+    supUsesMax: supLv >= 1 ? (supLv >= 20 ? 2 : 1) * Math.max(1, Math.max(attrs.car.mod, attrs.sab.mod)) : 0,
+    hasLetalidadeCirurgica,
+    infinitoActive: infinitioScaleActive,
+    jackpotActive,
     allies: alliesComputed,
     allyGradeLimit: ALLY_GRADE_LIMIT[c.grade] ?? 0,
     shikiMods,
@@ -3648,8 +4186,15 @@ function computeSheet(c) {
       attackBonus: techAttackBonus,
       maxSkills: maxTechSkills,
       knownSkills: knownTechSkills,
-      maxSkillLevel: maxTechSkillLevel,
-      freeBonus: freeTechSkillsBonus
+      maxSkillLevel: isRestringido ? (level >= 15 ? 4 : level >= 10 ? 3 : level >= 5 ? 2 : 1) : maxTechSkillLevel,
+      freeBonus: freeTechSkillsBonus,
+      seisOlhosCostRed: seisOlhosCostRed ? Math.floor((aptLevels.energia || 0) / 2) : 0,
+      toqueTier,
+      nivelPerfeitoLv: (ownedSpecAbNames.has('Nível Perfeito') && oc.nivelPerfeitoLv !== '' && oc.nivelPerfeitoLv !== undefined) ? parseInt(oc.nivelPerfeitoLv, 10) : null,
+      dominanciaSkill: ownedSpecAbNames.has('Dominância em Habilidade') ? (oc.dominanciaSkill || '') : '',
+      manipulacaoSkills: ownedSpecAbNames.has('Manipulação Perfeita') ? (oc.manipulacaoSkills || []).filter(Boolean) : [],
+      isEstiloMarcial,
+      isNovoEstilo
     },
     domain: domainInfo,
     kitsComputed,

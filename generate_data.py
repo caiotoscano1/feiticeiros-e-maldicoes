@@ -107,12 +107,13 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "skillUpgradeAndAttr", "target": "$choice", "value": 1}]
     },
     "Tempestade de Ideias": {
-        "choiceType": "attrAndTwoSkills",
-        "choiceLabel": "1 Atributo (+1) e 2 Perícias (Maestria)",
+        "choiceType": "attrAndTwoSkillsAndDouble",
+        "choiceLabel": "1 Atributo (+1), 2 Perícias (Maestria) e 1 Maestria em Dobro (exceto Luta/Pontaria)",
         "effects": [
             {"type": "attr", "target": "$choice", "value": 1},
             {"type": "skillUpgrade", "target": "$choice2"},
-            {"type": "skillUpgrade", "target": "$choice3"}
+            {"type": "skillUpgrade", "target": "$choice3"},
+            {"type": "skillDoubleMaestria", "target": "$choice4"}
         ]
     },
     "Especialista em Concussão": {
@@ -149,6 +150,7 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "derived", "target": "iniciativa", "value": 5}]
     },
     "Técnicas de Esquiva": {
+        "mode": "action",
         "effects": [
             {"type": "derived", "target": "ca", "value": 2},
             {"type": "skillBonus", "target": "Reflexos", "value": 2}
@@ -185,7 +187,10 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "aptitudeLevel", "target": "$choice", "value": 1}]
     },
     "Afinidade com Técnica": {
-        "effects": [{"type": "maxTechSkillsHalfMaestria", "value": 1}]
+        "effects": [
+            {"type": "maxTechSkillsHalfMaestria", "value": 1},
+            {"type": "freeTechSkillsLevel10", "low": 1, "high": 2}
+        ]
     },
     "Ideias Originais": {
         "effects": [{"type": "freeTechSkillsLevel10", "low": 1, "high": 2}]
@@ -201,7 +206,8 @@ TALENT_AUTOMATION = {
     },
     "Quebra de Limites": {
         "choiceType": "twoAttributes",
-        "choiceLabel": "2 Atributos (+1 cada e +2 limite natural)",
+        "choiceLabel": "2 Atributos (+1 cada e +2 limite; pode escolher o mesmo para +2/+2)",
+        "allowSame": True,
         "effects": [
             {"type": "attr", "target": "$choice1", "value": 1, "capIncrease": 2},
             {"type": "attr", "target": "$choice2", "value": 1, "capIncrease": 2}
@@ -227,7 +233,7 @@ TALENT_AUTOMATION = {
         ]
     },
     "Noção e Preparação": {
-        "effects": [{"type": "note", "value": "+2 TR contra aptidões (+1 nos nív 9, 14, 19)"}]
+        "effects": [{"type": "nocaoPreparacao"}]
     },
     "Feiticeiro Companheiro": {
         "repeatable": True,
@@ -240,14 +246,49 @@ TALENT_AUTOMATION = {
         "effects": [{"type": "shieldDefensiveTech"}]
     },
     "Núcleos Especializados": {
-        "choiceType": "threeSkills",
-        "choiceLabel": "3 Perícias dos Núcleos (2× Maestria cada)",
+        "choiceType": "threeSkillsAndImmunity",
+        "choiceLabel": "3 Perícias dos Núcleos (2× Maestria) + 1 Imunidade de Dano",
+        "choices": ["Cortante", "Perfurante", "Impacto", "Ácido", "Chocante", "Congelante", "Força", "Necrótico", "Psíquico", "Queimante", "Radiante", "Venenoso"],
         "effects": [
             {"type": "skillDoubleMaestria", "target": "$choice1"},
             {"type": "skillDoubleMaestria", "target": "$choice2"},
-            {"type": "skillDoubleMaestria", "target": "$choice3"}
+            {"type": "skillDoubleMaestria", "target": "$choice3"},
+            {"type": "grantImmunity", "target": "$choice4"}
         ]
     },
+    # v2.6 Toggle & Action Talents
+    "Atirador Preciso": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "rangedPowerAttack"}]
+    },
+    "Arremessos Debilitantes": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "weaponGroupBonus", "group": "arremesso", "hit": -5, "dmg": 0}]
+    },
+    "Correr e Atirar": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "correrEAtirar"}]
+    },
+    "Técnicas de Imobilização": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "imobilizacaoDice"}]
+    },
+    "Investida Aprimorada": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "investidaAprimorada"}]
+    },
+    "Favorecido pela Sorte": {"mode": "action", "effects": [{"type": "note", "value": "3 pontos de sorte / descanso longo"}]},
+    "Discurso Motivador": {"mode": "action", "effects": [{"type": "note", "value": "PV temp. = 2×Nív. + CAR×⌈M/2⌉"}]},
+    "Técnicas Agressivas de Escudo": {"mode": "action", "effects": [{"type": "note", "value": "Ação bônus: FOR d4 + FOR impacto"}]},
+    "Determinado a Viver": {"mode": "action", "effects": [{"type": "note", "value": "1×/dia: fica com 1 PV"}]},
+    "Reposição Sanguínea": {"mode": "action", "effects": [{"type": "note", "value": "Cura Vigor Maldito 2d10"}]},
+    "Regeneração Maior": {"mode": "action", "effects": [{"type": "note", "value": "PV temp. pós-descanso longo"}]},
+    "Expansão de Reserva": {"mode": "action", "effects": [{"type": "note", "value": "Ação livre + ⌊M/2⌋ PE temp."}]},
     "Familiaridade com Técnica": {
         "effects": [{"type": "familiaridadeTecnica"}]
     },
@@ -311,61 +352,152 @@ for a in aptitudes:
 _ELEMENTS = ["Ácido", "Chocante", "Congelante", "Força", "Necrótico", "Psíquico", "Queimante", "Radiante", "Venenoso"]
 APTITUDE_AUTO = {
     "Aura Elemental": {
+        "mode": "toggle",
         "choiceType": "choiceList",
         "choiceLabel": "Elemento da Aura Elemental",
         "choices": _ELEMENTS,
         "effects": [{"type": "auraElemental", "target": "$choice"}]
     },
     "Aura Elemental Aprimorada": {
+        "mode": "passive",
         "effects": [{"type": "auraElementalAprimorada"}]
     },
     "Aura Maciça": {
+        "mode": "passive",
         "effects": [{"type": "caAddOnePlusApt", "target": "energia"}]
     },
     "Aura Controlada": {
+        "mode": "passive",
         "effects": [{"type": "skillBonus", "target": "Furtividade", "value": 3}]
     },
     "Aura Reforçada": {
+        "mode": "passive",
         "effects": [{"type": "rdFisicaTwiceApt", "target": "energia"}]
     },
     "Aura Excessiva": {
+        "mode": "toggle",
         "defaultInactive": True,
         "effects": [{"type": "auraExcessiva"}]
     },
     "Aura Movediça": {
+        "mode": "passive",
         "effects": [{"type": "rdRangedTwiceApt", "target": "energia"}]
     },
     "Aura Impenetrável": {
+        "mode": "toggle",
         "defaultInactive": True,
         "effects": [{"type": "resistPhysical"}]
     },
     "Casulo de Energia": {
+        "mode": "toggle",
         "defaultInactive": True,
         "effects": [{"type": "immunePhysical"}]
     },
     "Afinidade Ampliada": {
+        "mode": "passive",
         "choiceType": "choiceList",
         "choiceLabel": "Elemento da Afinidade (+1 + Apt. Energia no dano)",
         "choices": _ELEMENTS,
         "effects": [{"type": "afinidadeAmpliada", "target": "$choice"}]
     },
     "Absorção Elemental": {
+        "mode": "toggle",
         "defaultInactive": True,
         "effects": [{"type": "absorcaoElemental"}]
     },
+    "Concentrar Aura": {
+        "mode": "toggle",
+        "effects": [{"type": "concentrarAura"}]
+    },
+    "Transferência de Aura": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "transferenciaAura"}]
+    },
+    "Aura de Contenção": {
+        "mode": "action",
+        "effects": [{"type": "auraContencao"}]
+    },
+    "Aura Embaçada": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "note", "value": "10% chance erro (1 em 1d10)"}]
+    },
+    "Aura do Comandante": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "note", "value": "+1+Apt. Energia p/ aliados ≤4,5m"}]
+    },
+    "Expandir Aura": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "note", "value": "Dobra alcance da aura (2 PE / 1 sust.)"}]
+    },
+    "Domínio Simples": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "note", "value": "Anula acerto garantido (4 PE / 3 sust.)"}]
+    },
+    "Amplificação de Domínio": {
+        "mode": "toggle",
+        "defaultInactive": True,
+        "effects": [{"type": "note", "value": "50% anular técnicas (1–2 em 1d4, 4 PE/rod)"}]
+    },
     "Leitura Rápida de Energia": {
+        "mode": "passive",
         "effects": [{"type": "caAddApt", "target": "controle"}]
     },
     "Raio Negro": {
+        "mode": "passive",
         "effects": [
             {"type": "aptitudeLevel", "target": "energia", "value": 1},
-            {"type": "addLevelDerived", "target": "peMax"}
+            {"type": "addLevelDerived", "target": "peMax"},
+            {"type": "critExtraDice", "value": 1}
         ]
     },
     "Abençoado pelas Faíscas Negras": {
+        "mode": "toggle",
         "defaultInactive": True,
         "effects": [{"type": "allHitBonus", "value": 3}]
     },
+    "Aura Lacerante": {"mode": "action", "effects": []},
+    "Aura Drenadora": {"mode": "action", "effects": []},
+    "Aura Anuladora": {"mode": "action", "effects": []},
+    "Aura Redirecionadora": {"mode": "action", "effects": []},
+    "Aura Macabra": {"mode": "action", "effects": []},
+    "Aura Chamativa": {"mode": "action", "effects": []},
+    "Aura Inofensiva": {"mode": "action", "effects": []},
+    "Enganação Projetada": {"mode": "action", "effects": []},
+    "Golpe com Aura": {"mode": "action", "effects": []},
+    "Canalizar em Golpe": {"mode": "action", "effects": []},
+    "Canalização Avançada": {"mode": "action", "effects": []},
+    "Canalização Máxima": {"mode": "action", "effects": []},
+    "Cobrir-se": {"mode": "action", "effects": []},
+    "Cobertura Avançada": {"mode": "action", "effects": []},
+    "Projetar Energia": {"mode": "action", "effects": []},
+    "Projeção Avançada": {"mode": "action", "effects": []},
+    "Projeção Máxima": {"mode": "action", "effects": []},
+    "Projeção Dividida": {"mode": "action", "effects": []},
+    "Punho Divergente": {"mode": "action", "effects": []},
+    "Estímulo Muscular": {"mode": "action", "effects": []},
+    "Estímulo Muscular Avançado": {"mode": "action", "effects": []},
+    "Anular Técnica": {"mode": "action", "effects": []},
+    "Espaço em Batalha": {"mode": "toggle", "defaultInactive": True, "effects": []},
+    "Dominância Absoluta": {"mode": "toggle", "defaultInactive": True, "effects": []},
+    "Técnicas de Barreira": {"mode": "action", "effects": []},
+    "Paredes Resistentes": {"mode": "action", "effects": []},
+    "Barreira Rápida": {"mode": "action", "effects": []},
+    "Barreira Imediata": {"mode": "action", "effects": []},
+    "Cortina": {"mode": "action", "effects": []},
+    "Energia Reversa": {"mode": "action", "effects": []},
+    "Liberação de Energia Reversa": {"mode": "action", "effects": []},
+    "Cura Amplificada": {"mode": "action", "effects": []},
+    "Cura em Grupo": {"mode": "action", "effects": []},
+    "Canalizar Energia Reversa": {"mode": "action", "effects": []},
+    "Fluxo Constante": {"mode": "action", "effects": []},
+    "Regeneração Aprimorada": {"mode": "action", "effects": []},
+    "Técnica Esotérica: Cesta Oca de Vime": {"mode": "toggle", "defaultInactive": True, "effects": []},
+    "Emoção da Pétala Decadente": {"mode": "toggle", "defaultInactive": True, "effects": []},
 }
 for a in aptitudes:
     if a["name"] in APTITUDE_AUTO:
@@ -475,11 +607,32 @@ SPEC_AUTO = {
     "Corpo Supremo": [
         {"type": "derived", "target": "movimento", "value": 3},
         {"type": "derived", "target": "ca", "value": 4},
-        {"type": "addHalfLevelDerived", "target": "rd"},
+        {"type": "corpoSupremoRD", "target": "$choice"},
         {"type": "attrCap", "target": "for", "value": 4},
         {"type": "attrCap", "target": "des", "value": 4},
         {"type": "attrCap", "target": "con", "value": 4},
     ],
+    "Alma Quieta": [{"type": "grantImmunity", "target": "Condenado, Enfeitiçado e Fragilizado (Alma Quieta)"}],
+    "Corpo Sincronizado": [{"type": "grantImmunity", "target": "Caído, Exposto e Incapacitado (Corpo Sincronizado)"}],
+    "Mente em Paz": [{"type": "grantImmunity", "target": "Amedrontado, Atordoado e Confuso (Mente em Paz)"}],
+    "Fúria da Vingança": [{"type": "furiaVinganca"}],
+    "Brutalidade Sanguinária": [{"type": "brutalidadeSanguinaria"}],
+    "Dedicação em Arma": [{"type": "note", "value": "Marque até 3 armas dedicadas (+1 passo e Marciais)"}],
+    "Armas Absolutas": [{"type": "armasAbsolutas"}],
+    "Crítico Potente": [{"type": "critExtraDice", "value": 1}],
+    "Postura da Devastação": [{"type": "posturaDevastacao"}],
+    "Mira Destrutiva": [{"type": "allHitBonus", "value": -10}],
+    "Nova Habilidade": [{"type": "freeTechSkills", "value": 1}],
+    "Resistência Elemental": [{"type": "note", "value": "Escolha 2 elementos na aba Habilidades"}],
+    "Melhoria de Controlador": [{"type": "controladorMelhoria", "target": "$choice"}],
+    "Crítico Brutal": [{"type": "shikiGlobalCritDice", "value": 2}],
+    "Letalidade Cirúrgica": [{"type": "letalidadeCirurgica"}],
+    "Inimigo Comum": [{"type": "inimigoComum"}],
+    "Mente Limpa": [{"type": "grantImmunity", "target": "Amedrontado, Cego, Enfeitiçado e Surdo (Mente Limpa)"}],
+    "Perceber o Ar": [{"type": "grantImmunity", "target": "Dano de Queda (Perceber o Ar)"}],
+    "Barreira Inamovível": [{"type": "grantImmunity", "target": "Movido à força / Agarrado (Barreira Inamovível)"}],
+    "Desenvolver Ideias": [{"type": "freeMartialTechs", "value": 2}],
+    "Adrenalina Intensificadora": [{"type": "adrenalinaIntensificadora"}],
     "Defesa Marcial": [{"type": "caAddMaestriaIfMartial"}],
     "Músculos Desenvolvidos": [{"type": "caAddAttrLimitedByLevel", "target": "for"}],
     "Corpo Fechado": [{"type": "derived", "target": "ca", "value": 2}],
@@ -570,11 +723,7 @@ SPEC_AUTO = {
     "Rede de Detecção": [{"type": "redeDeteccao"}],
     # Suporte
     "Otimização de Espaço": [{"type": "addMaestriaDerived", "target": "espacosMax"}],
-    "Expandir Repertório": [
-        {"type": "skillGrantMaestria", "target": "$choice1"},
-        {"type": "skillGrantMaestria", "target": "$choice2"},
-        {"type": "skillBonus", "target": "$choice3", "value": 2},
-    ],
+    "Expandir Repertório": [{"type": "expandirRepertorio"}],
     # Restringido
     "Maldição Companheira": [{"type": "grantAlly", "tierScale": "1_6_11", "restricted": True, "target": "$choice"}],
     "Punhos Destruidores": [{"type": "punhosDestruidores"}],
@@ -599,7 +748,18 @@ _DEFAULT_INACTIVE_SPECS = {
     "Postura da Fortuna", "Postura da Devastação", "Postura da Tempestade", "Postura do Céu",
     "Brutalidade", "Espírito de Luta", "Erguer Guarda",
     "Surto de Adrenalina", "Adrenalina Absoluta", "Ataque Inconsequente",
-    "Foco no Inimigo", "Caçador de Feiticeiros"
+    "Foco no Inimigo", "Caçador de Feiticeiros",
+    "Fúria da Vingança", "Armas Absolutas", "Mira Destrutiva",
+    "Letalidade Cirúrgica", "Inimigo Comum", "Adrenalina Intensificadora"
+}
+_SPEC_ACTION_NAMES = {
+    "Sobrevivente", "Puxar um Ar", "Golpe da Mão Aberta", "Eliminar e Continuar",
+    "Voadora", "Ataque Extra", "Surto de Ação", "Explosão Defensiva",
+    "Sacrifício pela Energia", "Protetor", "Cobrir Aliado", "Ainda de Pé",
+    "Resiliência pela Adrenalina", "Descarga Reanimadora", "Disparada Trovejante",
+    "Precisão Forçada", "Invocação Às", "Reação Rápida", "Retaliação",
+    "Presença Ameaçadora", "Manobra Finalizadora: Quebra Crânio", "Manobra Finalizadora: Ataque Circular",
+    "Manobra Finalizadora: Punho Certeiro"
 }
 SPEC_CHOICE = {
     "Ápice Corporal Humano": {
@@ -690,8 +850,50 @@ SPEC_CHOICE = {
         "choices": ["energia", "controle", "barreira"],
     },
     "Expandir Repertório": {
-        "choiceType": "threeSkills",
-        "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (+2)",
+        "choiceType": "note",
+        "choiceLabel": "Configure as Maestrias (= Bônus de Maestria) e +2 na aba Habilidades",
+    },
+    "Corpo Supremo": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Tipo de Dano Extra com RD = Nível (além dos físicos)",
+        "choices": ["Ácido", "Chocante", "Congelante", "Força", "Necrótico", "Psíquico", "Queimante", "Radiante", "Venenoso"],
+    },
+    "Assumir Postura": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Postura de Combate Aprendida",
+        "choices": ["Postura do Sol", "Postura da Lua", "Postura da Terra", "Postura do Dragão", "Postura da Fortuna", "Postura da Devastação", "Postura da Tempestade", "Postura do Céu"],
+    },
+    "Aprender Postura": {
+        "repeatable": True,
+        "choiceType": "choiceList",
+        "choiceLabel": "Postura de Combate Adicional",
+        "choices": ["Postura do Sol", "Postura da Lua", "Postura da Terra", "Postura do Dragão", "Postura da Fortuna", "Postura da Devastação", "Postura da Tempestade", "Postura do Céu"],
+    },
+    "Artes do Combate – Técnicas de Avanço": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Arte de Combate (Avanço)",
+        "choices": ["Avanço Bumerangue", "Sombra Descendente"],
+    },
+    "Artes do Combate – Técnicas da Força": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Arte de Combate (Força)",
+        "choices": ["Nuvens Espirais", "Onda do Dragão"],
+    },
+    "Artes do Combate – Técnicas de Saque": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Arte de Combate (Saque)",
+        "choices": ["Saque Devastador", "Saque Trovão"],
+    },
+    "Grupo Favorito": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Grupo de Armas Favorito (libera efeito crítico)",
+        "choices": ["Arco", "Bastão", "Besta", "Chicote", "Dardo", "Espada", "Faca", "Haste", "Machado", "Martelo", "Pugilato", "Tiro"],
+    },
+    "Melhoria de Controlador": {
+        "repeatable": True,
+        "choiceType": "choiceList",
+        "choiceLabel": "Melhoria de Controlador",
+        "choices": ["Agressividade", "Resistência", "Mobilidade", "Precisão"],
     },
     "Maldição Companheira": {
         "choiceType": "allyType",
@@ -755,6 +957,11 @@ for spec, lst in spec_abilities.items():
             a["auto"] = SPEC_CHOICE[a["name"]]
         if a["name"] in _DEFAULT_INACTIVE_SPECS:
             a["defaultInactive"] = True
+            a["mode"] = "toggle"
+        elif a["name"] in _SPEC_ACTION_NAMES:
+            a["mode"] = "action"
+        elif a.get("effects"):
+            a["mode"] = "passive"
 
 # 5. WEAPONS (Simple & Martial from pages 143-144)
 WEAPONS = [
@@ -843,9 +1050,9 @@ CONDITIONS = [
 ANATOMIES = [
     {"name": "Alma Maldita", "desc": "Ao sofrer dano na alma, atacante faz TR Vontade (CD 12 + Maestria + ½Nív + CON) ou dano é anulado (2x/dia; 3 nív 6, 4 nív 12, 5 nív 18).", "effects": []},
     {"name": "Anatomia Incompreensível", "desc": "25% de chance (1 em 1d4) de ignorar dano extra de crítico ou furtivo (50% no nív 10).", "effects": []},
-    {"name": "Arma Natural", "desc": "Arma natural FOR ou DES causando 1d6 (1d8 nív 6, 1d10 nív 12, 2d6 nív 18) cortante, impacto ou perfurante.", "effects": []},
+    {"name": "Arma Natural", "desc": "Arma natural FOR ou DES causando 1d6 (1d8 nív 6, 1d10 nív 12, 2d6 nív 18) cortante, impacto ou perfurante.", "effects": [{"type": "armaNatural"}]},
     {"name": "Capacidade de Voo", "desc": "Ação livre, 1 PE: 9m de movimento de voo por 1 rodada.", "effects": []},
-    {"name": "Carapaça Mutante", "desc": "RD contra danos físicos igual ao Bônus de Maestria; no nível 10 imunidade a 1 dano físico.", "effects": [{"type": "rdFisicaMaestria"}]},
+    {"name": "Carapaça Mutante", "desc": "RD contra danos físicos igual ao Bônus de Maestria; no nível 10 imunidade a 1 dano físico.", "effects": [{"type": "rdFisicaMaestria"}, {"type": "carapacaLv10Immunity"}]},
     {"name": "Corpo Especializado", "desc": "Escolha 1 perícia: +2 nela (+1 nos níveis 10 e 20).", "choiceType": "skill", "effects": [{"type": "skillBonusLevel10_20", "target": "$choice", "base": 2}]},
     {"name": "Desenvolvimento Exagerado", "desc": "Conta como 1 categoria de tamanho acima e +1 PV máximo por nível.", "effects": [{"type": "pvPerLevel", "value": 1}]},
     {"name": "Devorador de Energia", "desc": "Ao passar em TR contra técnica/aptidão, ganha 1 PE temp (máx = Maestria/cena).", "effects": []},
@@ -861,9 +1068,9 @@ ANATOMIES = [
 DADIVAS = [
     {"name": "Agilidade Exímia", "desc": "+1d4 em testes de perícia ou TR usando Destreza, +3m movimento e ignora terreno difícil.", "effects": [{"type": "derived", "target": "movimento", "value": 3}]},
     {"name": "Físico Robusto", "desc": "RD contra todo dano igual a ½ nível de personagem e +1d4 em testes/TR de Constituição.", "effects": [{"type": "addHalfLevelDerived", "target": "rd"}]},
-    {"name": "Força Devastadora", "desc": "+1 dado de dano em críticos e +1d4 em perícias usando Força.", "effects": []},
-    {"name": "Indulgente a Feitiçaria", "desc": "RD 6 e +1 TR Vontade contra técnicas (nív 10: RD 10; nív 15: RD 12 e +2 em Vontade, Fortitude e Reflexos).", "effects": []},
-    {"name": "Mente Afiada", "desc": "Maestria em 3 perícias adicionais, Especialista em 1 perícia e +1d4 em testes/TR de Inteligência.", "choiceType": "threeSkills", "choiceLabel": "2 Perícias (Maestria) + 1 Perícia (Especialista)", "effects": [{"type": "skillGrantMaestria", "target": "$choice1"}, {"type": "skillGrantMaestria", "target": "$choice2"}, {"type": "skillGrantEspecialista", "target": "$choice3"}]},
+    {"name": "Força Devastadora", "desc": "+1 dado de dano em críticos e +1d4 em perícias usando Força.", "effects": [{"type": "critExtraDice", "value": 1}]},
+    {"name": "Indulgente a Feitiçaria", "desc": "RD 6 e +1 TR Vontade contra técnicas (nív 10: RD 10; nív 15: RD 12 e +2 em Vontade, Fortitude e Reflexos).", "effects": [{"type": "indulgenteFeiticaria"}]},
+    {"name": "Mente Afiada", "desc": "Maestria em 3 perícias adicionais, Especialista em 1 perícia e +1d4 em testes/TR de Inteligência.", "choiceType": "fourSkills", "choiceLabel": "3 Perícias (Maestria) + 1 Perícia (Especialista)", "effects": [{"type": "skillGrantMaestria", "target": "$choice1"}, {"type": "skillGrantMaestria", "target": "$choice2"}, {"type": "skillGrantMaestria", "target": "$choice3"}, {"type": "skillGrantEspecialista", "target": "$choice4"}]},
     {"name": "Percepção Aguçada", "desc": "+⌊Nível/2⌋ na Atenção, +3 em Percepção e +1d4 em testes/TR de Sabedoria.", "effects": [{"type": "addHalfLevelDerived", "target": "atencao"}, {"type": "skillBonus", "target": "Percepção", "value": 3}]},
     {"name": "Reposição Sanguinária", "desc": "Ao morrer um inimigo ferido por você, recupera 3 Pontos de Vigor (máx valor inicial do combate).", "effects": []},
     {"name": "Semblante Cativante", "desc": "Rolagens de Carisma abaixo de 9 no dado viram 10; Especialista em 1 perícia de CAR; +1d4 em perícias de Carisma.", "choiceType": "choiceList", "choiceLabel": "Perícia de CAR (Especialista)", "choices": ["Persuasão", "Enganação", "Intimidação", "Performance"], "effects": [{"type": "skillGrantEspecialista", "target": "$choice"}]},
@@ -1773,6 +1980,93 @@ for raw in parse_bullet_list([216, 217]):
         "gradeScale": SHIKI_FEAT_SCALE.get(bname),
         "effects": [],
     })
+
+# 11b. v2.6 Automated effects, modes & defaultInactive for Technique Skills
+TECH_SKILL_AUTO = {
+    # --- 29 PE / Vigor Max Reductions + Passives ---
+    ("Santuário", "Destruição Máxima"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Santuário", "Desmantelar Imperceptível"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}, {"type": "note", "value": "+3 acerto em Desmantelar"}]},
+    ("Santuário", "Corte Ampliado"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -6}]},
+    ("Santuário", "Corte Rápido"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -6}]},
+    ("Santuário", "Cortes Verdadeiros"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -8}]},
+    ("Projeção", "Movimento em 24 Quadros"): {"mode": "passive", "effects": [{"type": "derived", "target": "movimento", "value": 3}]},
+    ("Projeção", "Reflexos Apurados"): {"mode": "passive", "effects": [{"type": "skillBonus", "target": "Reflexos", "value": 2}]},
+    ("Projeção", "Movimentação Superior"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Projeção", "Movimento Ilegíveis"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -6}, {"type": "derived", "target": "cdBonus", "value": 3}]},
+    ("Projeção", "Tempo de Reação Acelerado"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -6}]},
+    ("Transfiguração Inerte", "Transfiguração Aprimorada"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}, {"type": "toqueTier", "value": 1}]},
+    ("Transfiguração Inerte", "Transfiguração Devastadora"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -6}, {"type": "toqueTier", "value": 2}]},
+    ("Transfiguração Inerte", "Transfiguração Máxima"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -10}, {"type": "toqueTier", "value": 3}]},
+    ("Arsenal Marcial (Restringido)", "Estado de Atenção"): {"mode": "passive", "effects": [{"type": "derived", "target": "vigorBonus", "value": -2}, {"type": "skillBonus", "target": "Percepção", "value": 2}, {"type": "skillBonus", "target": "Reflexos", "value": 2}]},
+    ("Arsenal Marcial (Restringido)", "Corpo de Ferro"): {"mode": "passive", "effects": [{"type": "derived", "target": "vigorBonus", "value": -4}, {"type": "derived", "target": "rd", "value": 4}]},
+    ("Chamas do Desastre", "Revestimento Abrasador"): {"mode": "passive", "effects": [{"type": "grantResistance", "target": "Resistência: Congelante (Revestimento Abrasador)"}]},
+    ("Chamas do Desastre", "Aura de Calor"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Chamas do Desastre", "Fogo Verdadeiro"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Cólera das Estrelas", "Punho Imparável"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Criatura Mística Âmbar", "Aprimoramento de Cargas"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Criatura Mística Âmbar", "Destruição Inevitável"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Ilimitado", "Voar"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}, {"type": "grantNote", "value": "Voo 9m"}]},
+    ("Love Redenzvous", "Agilidade com Estrelas"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Love Redenzvous", "Marcas Ocultas"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Manipulação Sanguínea (Kamo)", "Fluxo Contido"): {"mode": "passive", "effects": [{"type": "grantImmunity", "target": "Sangramento (Fluxo Contido)"}]},
+    ("Manipulação Sanguínea (Kamo)", "Ciclagem Sanguínea"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Manipulação Sanguínea (Choso)", "Conversão de Sangue"): {"mode": "passive", "effects": [{"type": "grantImmunity", "target": "Sangramento (Conversão de Sangue)"}]},
+    ("Manipulação Sanguínea (Choso)", "Correção de Trajetória"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}]},
+    ("Milagres", "Milagre da Sorte"): {"mode": "passive", "effects": [{"type": "grantNote", "value": "Concede Favorecido pela Sorte (3/3)"}]},
+    ("Milagres", "Milagroso"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -10}]},
+    ("Nulificação de Técnicas", "Graciosidade Angelical"): {"mode": "passive", "effects": [{"type": "grantNote", "value": "Voo +3m • Vantagem Persuasão/Performance"}]},
+    ("Nulificação de Técnicas", "Armadura Sacra"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}, {"type": "grantResistance", "target": "RD 4 vs Energia Amaldiçoada (Armadura Sacra)"}]},
+    ("Nulificação de Técnicas", "Rejeitar o Pecado"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -2}, {"type": "grantResistance", "target": "+2 TR vs Energia Amaldiçoada (Rejeitar o Pecado)"}]},
+    ("Proporções", "Divisão Rápida"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Proporções", "Letalidade Proporcional"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Sentença Mortal", "Controle Superior"): {"mode": "passive", "effects": [{"type": "derived", "target": "peMax", "value": -4}]},
+    ("Dez Sombras", "Estoque das Sombras"): {"mode": "passive", "effects": [{"type": "derived", "target": "espacosMax", "value": 5}]},
+    # --- Seis Olhos cost reduction & immunities ---
+    ("Ilimitado", "Seis Olhos (Vendado)"): {"mode": "passive", "effects": [{"type": "skillAddHalfLevel", "target": "Feitiçaria"}, {"type": "skillAddHalfLevel", "target": "Percepção"}, {"type": "seisOlhosCostRed"}, {"type": "grantImmunity", "target": "Cego e Desprevenido (Seis Olhos)"}]},
+    ("Ilimitado", "Seis Olhos (Descoberto)"): {"mode": "passive", "effects": [{"type": "skillAddLevel", "target": "Feitiçaria"}, {"type": "skillAddLevel", "target": "Percepção"}, {"type": "seisOlhosCostRed"}, {"type": "grantImmunity", "target": "Cego e Desprevenido (Seis Olhos)"}]},
+    ("Seis Olhos (Clã Gojo)", "Seis Olhos (Vendado)"): {"mode": "passive", "effects": [{"type": "skillAddHalfLevel", "target": "Feitiçaria"}, {"type": "skillAddHalfLevel", "target": "Percepção"}, {"type": "seisOlhosCostRed"}, {"type": "grantImmunity", "target": "Cego e Desprevenido (Seis Olhos)"}]},
+    ("Seis Olhos (Clã Gojo)", "Seis Olhos (Descoberto)"): {"mode": "passive", "effects": [{"type": "skillAddLevel", "target": "Feitiçaria"}, {"type": "skillAddLevel", "target": "Percepção"}, {"type": "seisOlhosCostRed"}, {"type": "grantImmunity", "target": "Cego e Desprevenido (Seis Olhos)"}]},
+    # --- Sustained / Transformation Toggle Tech Skills ---
+    ("Manipulação Sanguínea (Kamo)", "Fluxo das Escamas Vermelhas"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "attr", "target": "for", "value": 2}, {"type": "attr", "target": "des", "value": 2}, {"type": "derived", "target": "movimento", "value": 3}, {"type": "skillBonus", "target": "Reflexos", "value": 4}]},
+    ("Manipulação Sanguínea (Choso)", "Fluxo das Escamas Vermelhas"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "attr", "target": "for", "value": 2}, {"type": "attr", "target": "des", "value": 2}, {"type": "derived", "target": "movimento", "value": 3}, {"type": "skillBonus", "target": "Reflexos", "value": 4}]},
+    ("Manipulação Sanguínea (Choso)", "Fluxo das Escamas Vermelhas: Empilhar"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "attr", "target": "for", "value": 2}, {"type": "attr", "target": "des", "value": 2}, {"type": "derived", "target": "movimento", "value": 4.5}, {"type": "skillBonus", "target": "Reflexos", "value": 7}]},
+    ("Manipulação Sanguínea (Kamo)", "Cobrir com Sangue"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "extraDmgDice", "value": "1d10"}]},
+    ("Manipulação Sanguínea (Choso)", "Punhos Sangrentos"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "unarmedDice", "value": 1}]},
+    ("Cólera das Estrelas", "Punho Pesado"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "meleeDice", "value": 1}]},
+    ("Cólera das Estrelas", "Punho Pesado: Amplificação Tripla"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "meleeDice", "value": 3}]},
+    ("Chamas do Desastre", "Toque Queimante"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "meleeExtraDie", "value": "1d10 Queimante"}]},
+    ("Formação de Gelo", "Revestimento de Gelo"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "revestimentoGelo"}]},
+    ("Plantas do Desastre", "Revestimento de Espinhos"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "revestimentoEspinhos"}]},
+    ("Nulificação de Técnicas", "Arma Celeste"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "weaponExtraDie", "value": "1d10 Radiante"}]},
+    ("Manipulação de Fantoches", "Escudo Definitivo"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "derived", "target": "ca", "value": 2}]},
+    ("Projeção", "Acúmulo de Velocidade"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "acumuloVelocidade"}]},
+    ("Proporções", "Proporção Destruidora"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "allHitBonus", "value": -4}, {"type": "extraDmgDice", "value": "2d6"}]},
+    ("Proporções", "Proporção Letal"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "allHitBonus", "value": -6}, {"type": "extraDmgDice", "value": "3d8"}]},
+    ("Transfiguração Inerte", "Pernas de Animal"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "derived", "target": "movimento", "value": 3}]},
+    ("Transfiguração Inerte", "Braços de Espinho"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "unarmedOverride", "dmg": "1d6", "dmgType": "Perfurante"}]},
+    ("Transfiguração Inerte", "Lâminas Corporais"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "unarmedOverride", "dmg": "2d6", "dmgType": "Cortante"}]},
+    ("Transfiguração Inerte", "Criar Asas"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "grantNote", "value": "Voo = Movimento"}]},
+    ("Transfiguração Inerte", "Regeneração Absoluta"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "grantResistance", "target": "Resistência: Todo dano exceto alma (Regeneração Absoluta)"}]},
+    ("Ilimitado", "Amplificação do Infinito"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "doubleInfinito"}]},
+    ("Trem do Puro Amor", "Estado de Jackpot"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "jackpotActive"}]},
+}
+_matched_ts = set()
+for _t in techniques:
+    for _sk in _t.get("skills", []):
+        _key = (_t["name"], _sk["name"])
+        if _key in TECH_SKILL_AUTO:
+            _cfg = TECH_SKILL_AUTO[_key]
+            _sk["effects"] = list(_cfg["effects"])
+            if _cfg.get("mode"):
+                _sk["mode"] = _cfg["mode"]
+            if _cfg.get("defaultInactive"):
+                _sk["defaultInactive"] = True
+            _matched_ts.add(_key)
+_unmatched_ts = set(TECH_SKILL_AUTO.keys()) - _matched_ts
+if _unmatched_ts:
+    print("WARNING unmatched TECH_SKILL_AUTO:", sorted(_unmatched_ts))
+else:
+    print(f"TECH_SKILL_AUTO matched all {len(_matched_ts)} entries!")
 
 bundle = {
     "talents": talents,
