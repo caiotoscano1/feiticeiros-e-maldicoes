@@ -43,12 +43,13 @@ html = f"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feiticeiros & Maldições v2.6 — Ficha Automática</title>
+  <title>Feiticeiros & Maldições v2.7 — Ficha Automática</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+JP:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e11d48' stroke='%23ffffff' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='14' fill='%23fff'%3E%E5%91%AA%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Aplicativo web estilo mangá com ficha 100% automática para Feiticeiros & Maldições v2.6 (Livro Básico v2.0 + Enciclopédia Amaldiçoada): Barra de Combate Rápida, Concentrar Aura, Núcleos compartilhados de Corpo Amaldiçoado, todas as escolhas base/origens/clãs, 285 habilidades de técnica automatizadas, Aliados/Companheiros, Aura Elemental, Compra por Pontos travada em 15 e Fichas Nível+." />
+  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v2.7: invocações com subida de grau automática, organizador de fichas com pastas e subpastas, tutoriais interativos para iniciantes, Barra de Combate Rápida, Concentrar Aura, Núcleos compartilhados e 285 habilidades de técnica automatizadas." />
+  <script>try{{document.documentElement.dataset.theme=localStorage.getItem('fem_v2_theme')==='light'?'light':'dark';}}catch(e){{document.documentElement.dataset.theme='dark';}}</script>
   <style>
 {css}
   </style>
@@ -59,25 +60,20 @@ html = f"""<!DOCTYPE html>
       <div class="brand" style="cursor:pointer" onclick="goHome()" title="Voltar para a tela inicial">
         <span class="brand-mark">呪 F&amp;M</span>
         <span>Feiticeiros &amp; Maldições</span>
-        <span class="brand-sub">v2.6</span>
+        <span class="brand-sub">v2.7</span>
       </div>
-      <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleMobileMenu()" title="Abrir ações da ficha">☰ Ações</button>
+      <div class="topbar-utils">
+        <button class="small" onclick="openFoldersOrganizer()" title="Organizar fichas em pastas e subpastas">📁 Pastas</button>
+        <button class="small" id="themeToggleBtn" onclick="toggleTheme()" title="Alternar entre Modo Claro e Escuro">☀️ Claro</button>
+        <button class="small gold" id="tutorialHubBtn" onclick="openTutorialHub()" title="Central de Guias e Tutoriais">❓ Guia</button>
+        <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleMobileMenu()" title="Abrir ferramentas e dados da ficha">☰ Dados</button>
+      </div>
     </div>
     <div class="topbar-actions" id="topbarActions">
       <button onclick="goHome()" title="Tela inicial">Início</button>
       <select id="charSelect" onchange="switchCharacter(this.value)" title="Selecionar ficha"></select>
       <button class="primary" onclick="openWizard('lv1')">+ Nova Ficha</button>
       <button class="gold" onclick="openWizard('lvplus')">⚡ Nível+</button>
-      <div class="sheet-menu-wrap">
-        <button onclick="toggleSheetMenu(event)" title="Ações secundárias da ficha">⚙ Ficha ▾</button>
-        <div class="sheet-menu-pop" id="sheetMenuPop">
-          <button class="cyan small" onclick="openShareModal(); document.getElementById('sheetMenuPop').classList.remove('open')">Compartilhar / JSON</button>
-          <button class="success small" onclick="shortRest(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Descanso Curto (2–4h): +½ PE e reset de recursos curtos">Descanso Curto</button>
-          <button class="success small" onclick="longRest(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Descanso Longo (8h): PV/PE/Dados de Vida/cargas cheios e +½ Integridade">Descanso Longo</button>
-          <button class="small" onclick="duplicateCharacter(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Duplicar ficha atual">Duplicar Ficha</button>
-          <button class="danger small" onclick="requestDeleteCharacter(); document.getElementById('sheetMenuPop').classList.remove('open')" title="Excluir ficha atual">Excluir Ficha</button>
-        </div>
-      </div>
       <div class="roll-mode-group" title="Modo global de rolagem d20">
         <button class="roll-mode-btn active" data-mode="normal" onclick="setRollMode('normal')">Normal</button>
         <button class="roll-mode-btn adv" data-mode="adv" onclick="setRollMode('adv')">Vant</button>
@@ -93,6 +89,7 @@ html = f"""<!DOCTYPE html>
 
   <main class="app-shell">
     <section id="homeView"></section>
+    <section id="organizerView" style="display:none;"></section>
     <section id="sheetView" style="display:none;">
       <section class="hero-card" id="heroCard"></section>
       <section class="cond-bar" id="condBar"></section>
@@ -105,6 +102,10 @@ html = f"""<!DOCTYPE html>
 
   <div class="detail-backdrop" id="detailModalBackdrop" onclick="if(event.target===this) closeDetailModal()">
     <div class="detail-modal" id="detailModal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="tutorial-backdrop" id="tutorialBackdrop" onclick="if(event.target===this) closeTutorialPopup()">
+    <div class="tutorial-modal" id="tutorialModal" role="dialog" aria-modal="true"></div>
   </div>
 
   <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJSON(event)" />
@@ -163,9 +164,9 @@ assert html_bytes < 1_000_000, f"Bundle exceeded 1 MB limit: {html_bytes} bytes"
 ARTIFACT.write_text(html, encoding="utf-8")
 
 META.write_text(json.dumps({
-    "summary": "Versão v2.6 (estética Shōnen Mangá, catálogo comprimido offline gzip+base64): Barra de Combate Rápida adaptada à classe/origem/técnica (Empolgação + Manobras/Finalizadoras, Pontos de Preparo + Artes + Montador de Golpe Especial, Fundamentos/Economia, Reserva/Ativas/Invocação Às, Suporte/Medicina, Ataque Furtivo/Surto, Cargas/Milagres/Jackpot/Kokusen), Concentrar Aura e demais aptidões interativas, Núcleos compartilhados com troca rápida para Corpo Amaldiçoado Mutante, todas as escolhas base/clãs/origens/anatomias/dádivas/equipamentos/treinamentos, automação das 29 reduções de PE/Vigor + passivas + toggles das 285 habilidades de técnica, correção de parciais/toggles/botões de talentos e especializações, e correção do pulo de scroll no mobile.",
+    "summary": "Versão v2.7 (Shōnen Mangá, Modo Escuro & Claro, catálogo comprimido offline gzip+base64): Invocações 100% automáticas (subida de grau escalando atributos com mín. 6, tabelas de dados das ações, CD automática, 2×Mod no Grau Especial, Curandeira, Destruidor, Concentrar Poder TRs, custo automático de slots, invocar/dissipar/½ PV), Página Organizadora de Fichas com pastas e subpastas ilimitadas (cores, etiquetas Jogador/NPC/Vilão/Aliado/Maldição, fixar, busca, arrastar e soltar, exportar/importar backup com hierarquia), Barra de Ações da Ficha sempre visível (sem menu escondido) e sistema de 25 pop-ups de tutorial interativo (auto-ativado em navegadores sem fichas).",
     "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "userFacing": True
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-print(f"Built v2.6 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | catalog raw={len(catalog_json.encode('utf-8'))} -> gz64={len(catalog_gz_b64)}")
+print(f"Built v2.7 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | catalog raw={len(catalog_json.encode('utf-8'))} -> gz64={len(catalog_gz_b64)}")

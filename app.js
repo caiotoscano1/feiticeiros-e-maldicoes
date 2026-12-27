@@ -196,6 +196,9 @@ function normalizeCharacter(ch) {
   merged.skills = ch.skills || {};
   merged.skillOutros = ch.skillOutros || {};
   merged.trainings = ch.trainings || {};
+  merged.folderId = ch.folderId ? String(ch.folderId) : null;
+  merged.roleTag = ch.roleTag ? String(ch.roleTag) : '';
+  merged.pinned = !!ch.pinned;
   return merged;
 }
 
@@ -236,6 +239,50 @@ function loadCharacters() {
   }
 }
 
+const FOLDERS_STORAGE_KEY = 'fem_v2_1_folders';
+const FOLDER_COLORS = ['default', 'crimson', 'cyan', 'gold', 'green'];
+const ROLE_TAGS = ['', 'Jogador', 'NPC', 'Vilão', 'Aliado', 'Maldição'];
+let folders = [];
+let organizerFilter = 'all'; // 'all' | 'pinned' | 'root' | <folderId>
+let organizerRoleFilter = '';
+let organizerSort = 'pinned'; // 'pinned' | 'level' | 'name'
+let folderSearchQuery = '';
+let folderRenamingId = null;
+let folderAddingSubTo = null;
+let showNewRootFolderForm = false;
+let wizardTargetFolderId = null;
+let shikiExtraSkillsOpen = {};
+
+function loadFolders() {
+  try {
+    const raw = localStorage.getItem(FOLDERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      folders = Array.isArray(parsed)
+        ? parsed.filter(f => f && typeof f === 'object' && f.id).map(f => ({
+            id: String(f.id),
+            name: String(f.name || 'Pasta'),
+            parentId: f.parentId ? String(f.parentId) : null,
+            color: FOLDER_COLORS.includes(f.color) ? f.color : 'default',
+            collapsed: !!f.collapsed
+          }))
+        : [];
+    } else {
+      folders = [];
+    }
+  } catch {
+    folders = [];
+  }
+}
+
+function saveFolders() {
+  try {
+    localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folders));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function saveCharacters() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(characters));
@@ -249,9 +296,10 @@ function currentChar() {
   return characters.find(c => c.id === currentId) || characters[0];
 }
 
-// ---------------- VIEW SWITCHING (IN-FLOW FULL-SIZE OVERLAY) ----------------
+// ---------------- VIEW SWITCHING (IN-FLOW FULL-SIZE OVERLAY + ORGANIZER) ----------------
 function syncViewVisibility() {
   const homeEl = document.getElementById('homeView');
+  const orgEl = document.getElementById('organizerView');
   const sheetEl = document.getElementById('sheetView');
   const ovEl = document.getElementById('overlayView');
   const topbarActions = document.getElementById('topbarActions');
@@ -259,14 +307,17 @@ function syncViewVisibility() {
 
   const hasChars = characters.length > 0;
   if (homeEl) homeEl.style.display = viewMode === 'home' ? 'block' : 'none';
+  if (orgEl) orgEl.style.display = viewMode === 'organizer' ? 'block' : 'none';
   if (sheetEl) sheetEl.style.display = (viewMode === 'sheet' && hasChars) ? 'block' : 'none';
   if (ovEl) ovEl.style.display = viewMode === 'overlay' ? 'block' : 'none';
 
-  // Hide busy topbar actions on empty home screen
-  if (topbarActions) topbarActions.style.visibility = (hasChars || viewMode === 'sheet') ? 'visible' : 'hidden';
-  if (topbarActions && !hasChars) topbarActions.style.display = 'none';
-  else if (topbarActions && hasChars) topbarActions.style.display = '';
-  if (mobileBtn) mobileBtn.style.display = hasChars ? '' : 'none';
+  // Hide busy sheet-toolbar actions on empty home screen or organizer (global utils live in topbar-head!)
+  const showSheetBar = hasChars && viewMode === 'sheet';
+  if (topbarActions) {
+    topbarActions.style.visibility = showSheetBar ? 'visible' : 'hidden';
+    topbarActions.style.display = showSheetBar ? '' : 'none';
+  }
+  if (mobileBtn) mobileBtn.style.display = showSheetBar ? '' : 'none';
 }
 
 let savedSheetScrollY = 0;
@@ -293,6 +344,13 @@ function openOverlay(html, opts = {}) {
 
 function closeOverlay(opts = {}) {
   const targetY = opts.scrollTop ? 0 : savedSheetScrollY;
+  if (previousView === 'organizer') {
+    viewMode = 'organizer';
+    renderApp({ preserveScroll: false });
+    window.scrollTo(0, targetY);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => window.scrollTo(0, targetY));
+    return;
+  }
   if (!characters.length) {
     viewMode = 'home';
     renderApp({ preserveScroll: false });
@@ -421,7 +479,7 @@ function showDiceToast(entry) {
       </div>
       <div class="small-text">${esc(entry.expr)}${modeTag}${critTag}</div>
       <div style="display:flex; align-items:baseline; gap:8px; margin-top:4px;">
-        <span class="num" style="font-size:1.55rem; font-weight:900; color:#38bdf8;">${entry.total}</span>
+        <span class="num" style="font-size:1.55rem; font-weight:900; color:var(--text-cyan);">${entry.total}</span>
         <span class="small-text">${esc(entry.detail)}</span>
       </div>
     </div>
@@ -474,7 +532,7 @@ function renderHistoryDrawer() {
       </div>
       <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:2px;">
         <span class="small-text">${esc(e.expr)} ${esc(e.detail)}</span>
-        <strong class="num" style="font-size:1.1rem; color:${e.hasNat20 ? '#34d399' : e.hasNat1 ? '#fb7185' : '#38bdf8'};">${e.total}</strong>
+        <strong class="num" style="font-size:1.1rem; color:${e.hasNat20 ? 'var(--text-green)' : e.hasNat1 ? 'var(--text-crimson)' : 'var(--text-cyan)'};">${e.total}</strong>
       </div>
     </div>
   `).join('');
@@ -547,9 +605,14 @@ function renderTopbarState() {
 function renderHomeView() {
   const savedHtml = characters.length ? `
     <div class="home-saved-list">
-      <div class="manga-section-tag">記録 • SUAS FICHAS SALVAS (${characters.length})</div>
+      <div class="manga-section-tag" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span>記録 • SUAS FICHAS SALVAS (${characters.length})</span>
+        <button class="small cyan" onclick="openFoldersOrganizer()">📁 Organizar em Pastas (${folders.length})</button>
+      </div>
       <div class="home-dossier-grid">
-        ${characters.map(ch => `
+        ${characters.map(ch => {
+          const fPath = ch.folderId ? getFolderPath(ch.folderId) : '';
+          return `
           <div class="dossier-card" onclick="openCharacter('${esc(ch.id)}')">
             <div class="dossier-top">
               <span class="dossier-grade">${esc(ch.grade || '4º Grau')}</span>
@@ -557,9 +620,10 @@ function renderHomeView() {
             </div>
             <div class="dossier-name">${esc(ch.name)}</div>
             <div class="dossier-meta">${esc(ch.origin)} • ${esc(formatSpecLabel(ch))}</div>
+            ${fPath ? `<div class="small-text" style="color:var(--cyan); margin-bottom:4px;">📁 ${esc(fPath)}</div>` : ''}
             <div class="dossier-cta">Abrir Ficha →</div>
-          </div>
-        `).join('')}
+          </div>`;
+        }).join('')}
       </div>
     </div>
   ` : '';
@@ -570,15 +634,16 @@ function renderHomeView() {
         <div class="home-kanji-bg" aria-hidden="true">呪術師録</div>
         <div class="home-cover-body">
           <div class="home-stamp-row">
-            <span class="home-mark">呪 F&amp;M v2.5</span>
+            <span class="home-mark">呪 F&amp;M v2.7</span>
             <span class="home-chapter-tag">LIVRO BÁSICO v2.0 + ENCICLOPÉDIA</span>
           </div>
           <h1>Feiticeiros<br/>&amp; Maldições</h1>
-          <p>Ficha 100% automática com estética de mangá. Escolha criar um feiticeiro no <b>Nível 1</b>, use <b>Fichas Nível+</b> para começar acima do nível 1 com distribuição de atributos dos níveis passados, ou importe um arquivo JSON.</p>
+          <p>Ficha 100% automática com estética de mangá (modo escuro e claro). Crie no <b>Nível 1</b>, use <b>Fichas Nível+</b>, organize tudo em <b>pastas e subpastas</b> ou ative o <b>Guia</b> passo a passo.</p>
           <div class="home-actions">
             <button class="primary home-btn-main" onclick="openWizard('lv1')">+ Nova Ficha (Nív. 1)</button>
             <button class="gold home-btn-main" onclick="openWizard('lvplus')">⚡ Fichas Nível+</button>
             <button class="cyan" onclick="openImportOnlyScreen()">Importar Ficha / JSON</button>
+            <button onclick="openFoldersOrganizer()">📁 Organizar Fichas</button>
           </div>
         </div>
         ${savedHtml}
@@ -595,12 +660,25 @@ function openCharacter(id) {
 }
 
 function renderApp(opts = {}) {
-  const preserveScroll = opts.preserveScroll !== false && viewMode === 'sheet';
+  const preserveScroll = opts.preserveScroll !== false && (viewMode === 'sheet' || viewMode === 'organizer');
   const prevY = preserveScroll ? (window.scrollY || document.documentElement?.scrollTop || 0) : 0;
   const navBefore = preserveScroll ? document.getElementById('pageNav') : null;
   const prevNavX = navBefore ? navBefore.scrollLeft : 0;
 
+  if (typeof syncThemeButtons === 'function') syncThemeButtons();
   renderHomeView();
+  if (viewMode === 'organizer') {
+    if (typeof renderOrganizerView === 'function') renderOrganizerView();
+    syncViewVisibility();
+    saveCharacters();
+    if (typeof saveFolders === 'function') saveFolders();
+    if (preserveScroll) {
+      const restore = () => window.scrollTo(0, prevY);
+      restore();
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+    }
+    return;
+  }
   if (!characters.length) {
     currentId = null;
     if (viewMode !== 'overlay') viewMode = 'home';
@@ -631,9 +709,23 @@ function renderApp(opts = {}) {
 
   const sel = document.getElementById('charSelect');
   if (sel) {
-    sel.innerHTML = characters.map(ch =>
-      `<option value="${esc(ch.id)}" ${ch.id === c.id ? 'selected' : ''}>${esc(ch.name)} (Nív ${ch.level} • ${esc(formatSpecLabel(ch))})</option>`
-    ).join('');
+    const groups = new Map();
+    characters.forEach(ch => {
+      const label = (ch.folderId && typeof getFolderPath === 'function' && getFolderPath(ch.folderId)) || 'Sem Pasta';
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(ch);
+    });
+    if (groups.size > 1 || !groups.has('Sem Pasta')) {
+      sel.innerHTML = Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([gLabel, list]) =>
+        `<optgroup label="📁 ${esc(gLabel)}">${list.map(ch =>
+          `<option value="${esc(ch.id)}" ${ch.id === c.id ? 'selected' : ''}>${ch.pinned ? '📌 ' : ''}${esc(ch.name)} (Nív ${ch.level} • ${esc(formatSpecLabel(ch))})</option>`
+        ).join('')}</optgroup>`
+      ).join('');
+    } else {
+      sel.innerHTML = characters.map(ch =>
+        `<option value="${esc(ch.id)}" ${ch.id === c.id ? 'selected' : ''}>${ch.pinned ? '📌 ' : ''}${esc(ch.name)} (Nív ${ch.level} • ${esc(formatSpecLabel(ch))})</option>`
+      ).join('');
+    }
   }
 
   renderTopbarState();
@@ -654,6 +746,7 @@ function renderApp(opts = {}) {
     restore();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
   }
+  if (!opts.skipFeatureTutorials && typeof checkDynamicFeatureTutorials === 'function') checkDynamicFeatureTutorials(c, calc);
 }
 
 function renderHero(c, calc) {
@@ -667,7 +760,7 @@ function renderHero(c, calc) {
   const pvTitle = (calc.derivedSources?.pvMax || []).join(' | ');
   const peTitle = (calc.derivedSources?.peMax || []).join(' | ');
   const multiStepperHtml = hasMulti ? `
-    <div style="grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:4px; border-top:1px solid rgba(255,255,255,0.08);">
+    <div style="grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:4px; border-top:1px solid var(--border-subtle);">
       ${(calc.ownedSpecs || [c.spec]).map(spName => {
         const spLv = calc.specLevels?.[spName] || 1;
         const shortSp = spName.replace('Especialista em ', 'Esp. ');
@@ -706,7 +799,7 @@ function renderHero(c, calc) {
         <select onchange="changeSpec(this.value)">
           ${Object.keys(SPECS).map(s => `<option value="${esc(s)}" ${c.spec === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
         </select>
-        ${!hasMulti ? `<div class="small-text" style="color:#7dd3fc; margin-top:2px; cursor:pointer;" onclick="openMulticlassScreen()">+ Adicionar Multiclasse</div>` : ''}
+        ${!hasMulti ? `<div class="small-text" style="color:var(--text-cyan-soft); margin-top:2px; cursor:pointer;" onclick="openMulticlassScreen()">+ Adicionar Multiclasse</div>` : ''}
       </div>
       <div class="field">
         <label>Grau</label>
@@ -732,7 +825,7 @@ function renderHero(c, calc) {
     <div class="bars-col">
       <div class="res-box" title="${esc(pvTitle)}">
         <div class="res-head">
-          <span style="color:#fda4af;">Pontos de Vida (PV)</span>
+          <span style="color:var(--text-crimson);">Pontos de Vida (PV)</span>
           <span><b>${c.pvCur}</b> / ${calc.pvMax}${c.pvTemp ? ` <span class="pill green">+${c.pvTemp} temp</span>` : ''}</span>
         </div>
         <div class="res-track"><div class="res-fill fill-pv" style="width:${pvPct}%"></div></div>
@@ -752,7 +845,7 @@ function renderHero(c, calc) {
 
       <div class="res-box" title="${esc(peTitle)}">
         <div class="res-head">
-          <span style="color:${calc.isRestringido ? '#6ee7b7' : '#7dd3fc'};">${peLabel}</span>
+          <span style="color:${calc.isRestringido ? 'var(--text-green)' : 'var(--text-cyan-soft)'};">${peLabel}</span>
           <span><b>${c.peCur}</b> / ${calc.peMax}${c.peTemp ? ` <span class="pill cyan">+${c.peTemp} temp</span>` : ''}</span>
         </div>
         <div class="res-track"><div class="res-fill ${peClass}" style="width:${pePct}%"></div></div>
@@ -772,7 +865,7 @@ function renderHero(c, calc) {
 
       <div class="res-box">
         <div class="res-head">
-          <span style="color:#fcd34d;">Integridade da Alma</span>
+          <span style="color:var(--text-gold);">Integridade da Alma</span>
           <span><b>${c.integridadeCur}</b> / ${calc.integridadeMax}${c.integridadeTemp ? ` <span class="pill gold">+${c.integridadeTemp} temp</span>` : ''}</span>
         </div>
         <div class="res-track"><div class="res-fill fill-soul" style="width:${intPct}%"></div></div>
@@ -825,7 +918,7 @@ function renderHero(c, calc) {
     ${calc.domain?.active ? `
       <div class="domain-banner">
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;">
-          <strong style="color:#fecdd3;">⚡ DOMÍNIO ATIVO: ${esc(calc.domain.name || calc.domain.type)}</strong>
+          <strong style="color:var(--text-crimson-soft);">⚡ DOMÍNIO ATIVO: ${esc(calc.domain.name || calc.domain.type)}</strong>
           <span class="pill crimson">Rodada ${calc.domain.round}/${calc.domain.duration}</span>
           ${c.technique?.domainAmpCD ? `<span class="pill cyan">+${calc.domain.tables.ampCD} CD</span>` : ''}
           ${c.technique?.domainAmpDmg ? `<span class="pill gold">+${calc.domain.tables.ampDmg.dice}d +${calc.domain.tables.ampDmg.flat} Téc.</span>` : ''}
@@ -841,7 +934,7 @@ function renderHero(c, calc) {
     ` : (calc.domain?.burnout > 0 ? `
       <div class="burnout-banner">
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-          <strong style="color:#fde68a;">🔥 Exaustão de Técnica: ${calc.domain.burnout} turno(s)</strong>
+          <strong style="color:var(--text-gold-soft);">🔥 Exaustão de Técnica: ${calc.domain.burnout} turno(s)</strong>
           <span class="small-text">Técnica travada após encerramento da expansão (LB p. 211).</span>
         </div>
         <div class="btn-pair">
@@ -861,6 +954,23 @@ function renderHero(c, calc) {
         ${(calc.immunities || []).map(im => `<span class="pill gold">Imune: ${esc(im)}</span>`).join('')}
       </div>
     ` : ''}
+    <div class="sheet-action-bar">
+      <div class="sheet-action-group">
+        <button class="small" onclick="openFoldersOrganizer(${c.folderId ? `'${esc(c.folderId)}'` : `'all'`})" title="Organizar esta ficha em pastas e subpastas">
+          📁 ${esc((c.folderId && typeof getFolderPath === 'function' && getFolderPath(c.folderId)) || 'Sem Pasta')}
+        </button>
+        <select class="sheet-role-sel" onchange="setCharacterRoleTag('${esc(c.id)}', this.value)" title="Papel / etiqueta da ficha">
+          ${ROLE_TAGS.map(rt => `<option value="${esc(rt)}" ${(c.roleTag || '') === rt ? 'selected' : ''}>${rt ? `🏷️ ${esc(rt)}` : 'Etiqueta: Nenhuma'}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sheet-action-group">
+        <button class="small success" onclick="shortRest()" title="Descanso Curto (2–4h): +½ PE e reset de recursos curtos">☕ Desc. Curto</button>
+        <button class="small success" onclick="longRest()" title="Descanso Longo (8h): PV/PE/Dados/cargas cheios e +½ Integridade">🏕️ Desc. Longo</button>
+        <button class="small cyan" onclick="openShareModal()" title="Compartilhar, exportar ou importar JSON">📤 Exportar / JSON</button>
+        <button class="small" onclick="duplicateCharacter()" title="Duplicar esta ficha">📋 Duplicar</button>
+        <button class="small danger" onclick="requestDeleteCharacter()" title="Excluir esta ficha">🗑️ Excluir</button>
+      </div>
+    </div>
   `;
 }
 
@@ -910,7 +1020,10 @@ function renderNavTabs(c, calc) {
 
 function switchPage(id) {
   activePage = id;
-  renderApp();
+  const tabKey = `tab_${id}`;
+  const showTabFirst = typeof tutorialState !== 'undefined' && tutorialState.enabled && !tutorialState.dismissedAll && !tutorialState.seen[tabKey];
+  renderApp({ skipFeatureTutorials: showTabFirst });
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial(tabKey);
 }
 
 function renderActivePage(c, calc) {
@@ -1171,7 +1284,7 @@ function renderPageCombate(c, calc) {
             </div>
           </div>
           ${renderQuickCombatBar(c, calc)}
-          ${wbSummary.length ? `<div class="item-box" style="margin:0 0 8px; padding:6px 10px; border-color:rgba(16,185,129,0.4);"><div class="small-text"><b style="color:#6ee7b7;">Bônus Ativos de Combate:</b> ${esc(wbSummary.join(' • '))}${wb.sources?.length ? ` <span style="opacity:0.8;">(${esc(wb.sources.join(' | '))})</span>` : ''}</div></div>` : ''}
+          ${wbSummary.length ? `<div class="item-box" style="margin:0 0 8px; padding:6px 10px; border-color:rgba(16,185,129,0.4);"><div class="small-text"><b style="color:var(--text-green);">Bônus Ativos de Combate:</b> ${esc(wbSummary.join(' • '))}${wb.sources?.length ? ` <span style="opacity:0.8;">(${esc(wb.sources.join(' | '))})</span>` : ''}</div></div>` : ''}
           <div style="overflow-x:auto;">
             <table class="data-table">
               <thead><tr><th>Arma</th><th>Acerto</th><th>Dano</th><th>Crit</th><th>Tipo</th><th>Propriedades</th><th></th></tr></thead>
@@ -1521,7 +1634,7 @@ function renderPageHabilidades(c, calc) {
       ${(c.multiclass || []).map((mc, mi) => {
         const spDef = SPECS[mc.spec];
         return `
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08);">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:6px; border-top:1px solid var(--border-subtle);">
             <div style="flex:1; min-width:140px;">
               <b>${esc(mc.spec)}</b>
               ${spDef ? `<span class="pill" style="margin-left:4px;">${fmtSpecGain(spDef)}</span>` : ''}
@@ -1544,7 +1657,7 @@ function renderPageHabilidades(c, calc) {
     if (!spDef) return '';
     const spLv = specLevels[spName] || 1;
     const header = ownedSpecs.length > 1
-      ? `<div class="small-text" style="font-weight:800; color:#7dd3fc; margin:8px 0 4px;">${esc(spName)} (Nível ${spLv})</div>`
+      ? `<div class="small-text" style="font-weight:800; color:var(--text-cyan-soft); margin:8px 0 4px;">${esc(spName)} (Nível ${spLv})</div>`
       : '';
     const rows = spDef.baseAbilities.map((ba, baIdx) => {
       const unlocked = spLv >= ba.minLv;
@@ -1863,7 +1976,7 @@ function renderPageTecnica(c, calc) {
             return `
               <div class="attr-card" style="padding:7px;">
                 <div class="small-text" style="text-align:center; font-weight:700; min-height:24px;">${ap.label}</div>
-                <div class="num" style="font-size:1.3rem; font-weight:900; color:#38bdf8;">${totV}</div>
+                <div class="num" style="font-size:1.3rem; font-weight:900; color:var(--text-cyan);">${totV}</div>
                 <input type="number" min="0" value="${baseV}" style="width:46px; text-align:center; padding:3px;" onchange="setAptLevel('${ap.key}', Math.max(0,+this.value||0))" />
                 ${totV !== baseV ? `<span class="small-text" title="${esc(calc.aptSources[ap.key].join(' | '))}">(+${totV - baseV})</span>` : ''}
               </div>
@@ -1915,7 +2028,7 @@ function renderPageTecnica(c, calc) {
             <span class="domain-eff-chip ${t.domainEnvCond ? 'on' : ''}" onclick="toggleDomainFlag('domainEnvCond')">Condições: ${esc(dm.tables.envCond)}</span>
           </div>
           ${dm.hasBarrier ? `
-            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:7px; padding-top:7px; border-top:1px solid rgba(255,255,255,0.06);">
+            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:7px; padding-top:7px; border-top:1px solid var(--border-subtle);">
               <span class="small-text"><b>Modificação Completa (p. 358):</b> ${dm.sizeMeters}m</span>
               <button class="small" onclick="adjustDomainSize(-1.5)" title="Encolhe 1,5m (+20 PV)">-1,5m (+20 PV)</button>
               <button class="small" onclick="resetDomainSize()">9m</button>
@@ -1923,7 +2036,7 @@ function renderPageTecnica(c, calc) {
               <button class="small ${t.domainInverted ? 'gold' : ''}" onclick="toggleDomainFlag('domainInverted')">${t.domainInverted ? 'Ext↔Int Invertida ✓' : 'Inverter Ext↔Int'}</button>
             </div>
           ` : ''}
-          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; margin-top:7px; padding-top:7px; border-top:1px solid rgba(255,255,255,0.06);">
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; margin-top:7px; padding-top:7px; border-top:1px solid var(--border-subtle);">
             <div style="flex:1; min-width:120px;">${dmEffs.length ? renderEffectBadges(dmEffs) : '<span class="small-text">Sem efeitos extras personalizados (além dos botões acima).</span>'}</div>
             <button class="small cyan" onclick="openDomainEffectsEditor()">+ Efeitos Extras do Domínio</button>
           </div>
@@ -2185,6 +2298,12 @@ const SHIKI_QUICK_SKILLS = ['Luta', 'Pontaria', 'Feitiçaria', 'Fortitude', 'Ref
 
 function renderPageShikigamis(c, calc) {
   const list = c.shikigamis || [];
+  const inFieldCount = list.filter(s => s && s.inField).length;
+  const maxActive = calc.ctrlMaxActive || 1;
+  const cr = ensureCR(c);
+  const hasReserva = calc.invocPeMax > 0;
+  const reservaCur = hasReserva ? (cr.invocPeCur ?? calc.invocPeMax) : 0;
+  const maxGr = calc.maxAllowedGrade || '4º Grau';
   return `
     <div class="card" style="margin-bottom:14px;">
       <div class="card-title">
@@ -2194,7 +2313,12 @@ function renderPageShikigamis(c, calc) {
           <button class="small primary" onclick="openShikigamiScreen(null)">+ Criar Invocação</button>
         </div>
       </div>
-      <p class="small-text" style="margin:0;">Automação total (Livro Básico pp. 276–280 &amp; Enciclopédia Amaldiçoada): PV arredondado ao múltiplo de 5, CA usando o atributo escolhido (ex.: Defesa Alternativa), Movimento, RD, perícias com seu ½ Nível (+${calc.halfLevel}) e Maestria (+${calc.maestria}), e ações/características com detecção automática de bônus e dados de dano!</p>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:7px;">
+        <span class="pill ${inFieldCount <= maxActive ? 'green' : 'gold'}">Em Campo: ${inFieldCount}/${maxActive}</span>
+        ${calc.effectiveCtrlLv > 0 ? `<span class="pill cyan" title="Nível efetivo de Controlador: ${calc.effectiveCtrlLv}">Grau Máx. Ref.: ${esc(maxGr)}</span>` : ''}
+        ${hasReserva ? `<span class="pill gold">Reserva p/ Invocar: ${reservaCur}/${calc.invocPeMax} PE</span>` : ''}
+      </div>
+      <p class="small-text" style="margin:0;">Automação total (LB pp. 274–292): ao subir o <b>Grau</b>, atributos, PV, CA, bônus de características, <b>dados das ações</b>, <b>CD dos TRs</b> e <b>2×Mod no Grau Especial</b> atualizam automaticamente!</p>
     </div>
     <div class="shiki-grid">
       ${list.map((sh, idx) => {
@@ -2205,33 +2329,52 @@ function renderPageShikigamis(c, calc) {
         if (sc.combat.dice) bonusSummary.push(`${fmtSign(sc.combat.dice)} Dado(s)`);
         if (sc.combat.dmg) bonusSummary.push(`${fmtSign(sc.combat.dmg)} Dano`);
         if (sc.combat.hit) bonusSummary.push(`${fmtSign(sc.combat.hit)} Acerto`);
+        if (sc.combat.critDice) bonusSummary.push(`+${sc.combat.critDice}d Crít.`);
         if (sc.combat.dieSteps) bonusSummary.push(`${fmtSign(sc.combat.dieSteps)} Passo`);
         if (sc.combat.extraDiceTerms.length) bonusSummary.push(`+${sc.combat.extraDiceTerms.join(' +')}`);
+        const extraOpen = !!shikiExtraSkillsOpen[idx];
+        const extraSkills = SKILLS_DEF.filter(sk => !SHIKI_QUICK_SKILLS.includes(sk.name));
         return `
-          <div class="card">
+          <div class="card ${sh.inField ? 'active-box' : ''}">
             <div class="card-title">
-              <div>
+              <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
                 <span>${esc(sh.name || `Invocação ${idx + 1}`)}</span>
                 <span class="pill">${esc(sh.kind || 'Shikigami')}</span>
+                <span class="pill">${esc(sc.size)}</span>
                 <span class="pill gold">${sc.cost} PE</span>
+                ${sh.inField ? '<span class="pill green">Em Campo</span>' : ''}
+                ${sh.wasDissipatedAtZero ? '<span class="pill red" title="Caiu a 0 PV: próxima invocação retorna com ½ PV máx. até descanso">½ PV</span>' : ''}
               </div>
               <div class="btn-pair">
-                <span class="pill ${sc.spentPts <= sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (sem bloqueio)">Ref. ${sc.spentPts}/${sc.ptsBudget} pts</span>
-                ${calc.shikiMods?.melhorias?.length ? `<button class="small ${sh.melhoriaActive !== false ? 'success' : ''}" onclick="toggleShikiFlag(${idx}, 'melhoriaActive')" title="Aplicar Melhorias de Controlador nesta invocação">Melhoria ${sh.melhoriaActive !== false ? '✓' : 'Off'}</button>` : ''}
-                ${calc.shikiMods?.concentrarPoder ? `<button class="small ${sh.concentrarActive !== false ? 'gold' : ''}" onclick="toggleShikiFlag(${idx}, 'concentrarActive')" title="Aplicar Concentrar Poder nesta invocação">Concentrar ${sh.concentrarActive !== false ? '✓' : 'Off'}</button>` : ''}
-                ${(c.specAbilities || []).some(sa => sa && sa.name === 'Invocações Econômicas') ? `<button class="small ${sh.isEconomica ? 'cyan' : ''}" onclick="setShikiSpecialFlag(${idx}, 'isEconomica', ${!sh.isEconomica})" title="Reduz custo de invocação em 2 PE">Econ. -2</button>` : ''}
-                ${(c.specAbilities || []).some(sa => sa && sa.name === 'Fantoche Supremo') ? `<button class="small ${sh.isFantocheSupremo ? 'gold' : ''}" onclick="setShikiSpecialFlag(${idx}, 'isFantocheSupremo', ${!sh.isFantocheSupremo})" title="+5×M PV, +2×M CA, +4,5m (+10 PE)">Supremo</button>` : ''}
+                ${!sh.inField
+                  ? `<button class="small primary" onclick="summonShikigami(${idx})" title="Invocar/Ativar gastando Reserva primeiro e depois PE">⚡ Invocar (-${sc.cost} PE)</button>`
+                  : `<button class="small" onclick="dismissShikigami(${idx}, false)" title="Dissipar voluntariamente (mantém PV atual)">↩ Dissipar</button><button class="small danger" onclick="dismissShikigami(${idx}, true)" title="Dissipada/Desativada em 0 PV (volta com ½ PV até descanso)">0 PV</button>`
+                }
                 <button class="small" onclick="openShikigamiScreen(${idx})">Editar</button>
                 <button class="small danger" onclick="removeShikigami(${idx})">✕</button>
               </div>
             </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:8px;">
+              <span class="pill ${sc.spentPts === sc.ptsBudget ? 'green' : sc.spentPts < sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (LB p. 276): mín. 6, máx. ${sc.maxAttrRef}">Pts Atrib.: ${sc.spentPts}/${sc.ptsBudget} • Máx ${sc.maxAttrRef}</span>
+              ${sc.spentPts !== sc.ptsBudget ? `<button class="small gold" onclick="autoDistributeShiki(${idx})" title="Distribuir pontos automaticamente para ${esc(sc.grade)}">⚡ Auto</button>` : ''}
+              <span class="pill ${sc.usedSlots <= sc.baseSlots + sc.maxExtraSlots ? 'cyan' : 'gold'}" title="Ações e características base (${sc.baseSlots}) + extras permitidas (${sc.maxExtraSlots})">Slots: ${sc.usedSlots}/${sc.baseSlots}+${sc.maxExtraSlots}</span>
+              <button class="small ${sh.autoScaleActions !== false ? 'cyan' : ''}" onclick="toggleShikiAutoScale(${idx})" title="Escalar dados das ações automaticamente pelas tabelas do Livro Básico conforme o grau">Escala Auto: ${sh.autoScaleActions !== false ? 'ON' : 'OFF'}</button>
+              <button class="small ${sh.autoSlotCost ? 'gold' : ''}" onclick="toggleShikiAutoSlotCost(${idx})" title="Calcular custo extra de PE automaticamente pelos slots acima da base">Custo Slots: ${sh.autoSlotCost ? `Auto (+${sc.autoExtraCost})` : 'Manual'}</button>
+              ${calc.shikiMods?.melhorias?.length ? `<button class="small ${sh.melhoriaActive !== false ? 'success' : ''}" onclick="toggleShikiFlag(${idx}, 'melhoriaActive')">Melhoria ${sh.melhoriaActive !== false ? '✓' : 'Off'}</button>` : ''}
+              ${calc.shikiMods?.concentrarPoder ? `<button class="small ${sh.concentrarActive !== false ? 'gold' : ''}" onclick="toggleShikiFlag(${idx}, 'concentrarActive')">Concentrar ${sh.concentrarActive !== false ? '✓' : 'Off'}</button>` : ''}
+              ${(c.specAbilities || []).some(sa => sa && sa.name === 'Invocações Econômicas') ? `<button class="small ${sh.isEconomica ? 'cyan' : ''}" onclick="setShikiSpecialFlag(${idx}, 'isEconomica', ${!sh.isEconomica})">Econ. -2</button>` : ''}
+              ${(c.specAbilities || []).some(sa => sa && sa.name === 'Fantoche Supremo') ? `<button class="small ${sh.isFantocheSupremo ? 'gold' : ''}" onclick="setShikiSpecialFlag(${idx}, 'isFantocheSupremo', ${!sh.isFantocheSupremo})">Supremo</button>` : ''}
+            </div>
+
             <div class="grid-2" style="margin-bottom:8px;">
               <div class="field"><label>Nome</label><input type="text" value="${esc(sh.name)}" oninput="setShikiFieldLive(${idx}, 'name', this.value)" /></div>
               <div class="field"><label>Grau ${sh.intermediary ? `• ${esc(sh.intermediary)}` : ''}</label><select onchange="setShikiField(${idx}, 'grade', this.value)">${Object.keys(SHIKI_GRADES).map(g => `<option ${sh.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
             </div>
+
             <div class="grid-4" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:10px;">
               <div class="q-stat" style="padding:7px;">
-                <div class="q-val" style="color:#fda4af; font-size:1.1rem;">${sh.pvCur ?? sc.pvMax}/${sc.pvMax}</div>
+                <div class="q-val crimson" style="font-size:1.1rem;">${sh.pvCur ?? sc.pvMax}/${sc.pvMax}</div>
                 <div class="q-lbl">PV</div>
                 <div style="display:flex; gap:2px; justify-content:center; margin-top:4px; flex-wrap:wrap;">
                   <button class="small" style="padding:2px 5px;" onclick="modShikiPV(${idx}, -5)">-5</button>
@@ -2245,30 +2388,39 @@ function renderPageShikigamis(c, calc) {
               </div>
               <div class="q-stat" style="padding:7px;">
                 <div class="q-val" style="font-size:1.1rem;">${sc.mov}m</div>
-                <div class="q-lbl">Mov.</div>
+                <div class="q-lbl">${esc(sc.movMode)}</div>
               </div>
               <div class="q-stat" style="padding:7px;">
                 <div class="q-val gold" style="font-size:1.1rem;">${sc.rd}</div>
                 <div class="q-lbl">RD</div>
               </div>
             </div>
+
             <div class="grid-3" style="gap:6px; margin-bottom:10px;">
               ${ATTRS.map(a => {
                 const at = sc.attrs[a.key];
                 return `<div class="attr-card" style="padding:5px;" title="${esc(at.sources.join(' | '))}">
-                  <div class="small-text">${a.short} <b style="color:#38bdf8; cursor:pointer;" onclick="rollShikiAttr(${idx}, '${a.key}')">${fmtSign(at.mod)}</b></div>
-                  <div class="num" style="font-weight:800; font-size:0.9rem;">${at.total}${at.autoBonus ? ` <span class="small-text" style="color:#7dd3fc;">(${fmtSign(at.autoBonus)})</span>` : ''}</div>
-                  <input type="number" min="1" style="width:52px; padding:2px; text-align:center;" value="${at.base}" onchange="setShikiAttr(${idx}, '${a.key}', Math.max(1,+this.value||8))" />
+                  <div class="small-text">${a.short} <b style="color:var(--text-cyan); cursor:pointer;" onclick="rollShikiAttr(${idx}, '${a.key}')">${fmtSign(at.mod)}</b></div>
+                  <div class="num" style="font-weight:800; font-size:0.9rem;">${at.total}${at.autoBonus ? ` <span class="small-text" style="color:var(--text-cyan-soft);">(${fmtSign(at.autoBonus)})</span>` : ''}</div>
+                  <div class="shiki-attr-stepper">
+                    <button class="small" onclick="stepShikiAttr(${idx}, '${a.key}', -1)" ${at.base <= 6 ? 'disabled' : ''}>-</button>
+                    <input type="number" min="1" max="30" value="${at.base}" onchange="setShikiAttr(${idx}, '${a.key}', Math.max(1,+this.value||8))" />
+                    <button class="small" onclick="stepShikiAttr(${idx}, '${a.key}', 1)" ${at.base >= 30 ? 'disabled' : ''}>+</button>
+                  </div>
                 </div>`;
               }).join('')}
             </div>
 
-            ${bonusSummary.length ? `<div class="detected-strip" style="margin:0 0 10px; padding:7px 10px;"><span class="small-text" style="color:#7dd3fc; font-weight:700;">Bônus ativos de combate: ${esc(bonusSummary.join(' • '))}</span></div>` : ''}
+            ${sc.auras.length ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;">${sc.auras.map(au => `<span class="pill gold">Aura: ${esc(au)}</span>`).join('')}</div>` : ''}
+            ${bonusSummary.length ? `<div class="detected-strip" style="margin:0 0 10px; padding:7px 10px;"><span class="small-text" style="color:var(--text-cyan-soft); font-weight:700;">Bônus ativos de combate: ${esc(bonusSummary.join(' • '))}</span></div>` : ''}
             ${(c.specAbilities || []).some(sa => sa && sa.name === 'Otimização de Energia') && acts.length ? `<div class="field" style="margin-bottom:6px;"><label>Otimização de Energia (-⌊M/2⌋ PE na ação)</label><select onchange="setShikiSpecialFlag(${idx}, 'otimizadaActionIdx', this.value === '' ? null : +this.value)"><option value="">—</option>${acts.map((ac, ai) => `<option value="${ai}" ${Number(sh.otimizadaActionIdx) === ai ? 'selected' : ''}>${esc(ac.name)}</option>`).join('')}</select></div>` : ''}
             ${(c.specAbilities || []).some(sa => sa && sa.name === 'Especializar Invocação') ? `<div style="margin-bottom:6px;"><div class="small-text"><b>Especializar Invocação</b> (⌊M/2⌋ = ${Math.floor(calc.maestria / 2)}):</div><div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:3px;">${SHIKI_QUICK_SKILLS.map(sn => `<span class="cond-chip ${(sh.especialistaSkills || []).includes(sn) ? 'prop-on' : ''}" onclick="toggleShikiSpecSkill(${idx}, '${esc(sn)}')">${esc(sn)}</span>`).join('')}</div></div>` : ''}
 
             <div class="item-box" style="margin-bottom:8px;">
-              <div class="small-text" style="font-weight:700; margin-bottom:5px;">Perícias &amp; TRs (clique no T para maestria, ou no bônus para rolar)</div>
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:5px; margin-bottom:5px;">
+                <span class="small-text" style="font-weight:700;">Perícias &amp; TRs (Maestrias: ${sc.trainedCount}/${sc.skillBudget})</span>
+                <button class="small" onclick="toggleShikiExtraSkills(${idx})">${extraOpen ? 'Menos Perícias ▴' : '+ Mais Perícias ▾'}</button>
+              </div>
               <div style="display:flex; flex-wrap:wrap; gap:5px;">
                 ${SHIKI_QUICK_SKILLS.map(sn => {
                   const sk = sc.skills[sn];
@@ -2278,6 +2430,15 @@ function renderPageShikigamis(c, calc) {
                   </span>`;
                 }).join('')}
               </div>
+              ${extraOpen ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; padding-top:7px; border-top:1px dashed var(--border);">
+                ${extraSkills.map(esk => {
+                  const sk = sc.skills[esk.name];
+                  return `<span class="cond-chip ${sk.trained ? 'prop-on' : ''}" style="display:inline-flex; gap:4px; align-items:center;">
+                    <span onclick="toggleShikiSkill(${idx}, '${esc(esk.name)}')" title="Alternar maestria">${sk.trained ? 'T' : '—'}</span>
+                    <span onclick="rollShikiSkill(${idx}, '${esc(esk.name)}')" title="Rolar ${esc(esk.name)}"><b>${esc(esk.name)}</b> ${fmtSign(sk.total)}</span>
+                  </span>`;
+                }).join('')}
+              </div>` : ''}
             </div>
 
             <div class="item-box" style="margin-bottom:8px;">
@@ -2295,13 +2456,18 @@ function renderPageShikigamis(c, calc) {
                 return `
                   <div style="background:var(--surface); border:1px solid ${isOn ? 'var(--border-hi)' : 'var(--border)'}; border-radius:7px; padding:7px; margin-top:6px; ${isOn ? '' : 'opacity:0.58;'}">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:5px; flex-wrap:wrap;">
-                      <div>
-                        <b class="detail-link" onclick="openDetailModal('shikiAction', ${idx}, ${ai})">${esc(act.name)} <span class="info-dot">ⓘ</span></b> <span class="pill">${esc(act.actionType || 'Complexa')}</span>
+                      <div style="display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
+                        <b class="detail-link" onclick="openDetailModal('shikiAction', ${idx}, ${ai})">${esc(act.name)} <span class="info-dot">ⓘ</span></b>
+                        <span class="pill">${esc(act.actionType || 'Complexa')}</span>
+                        ${ac.isScaled ? '<span class="pill cyan" title="Escalado automaticamente pela tabela do grau">Auto</span>' : ''}
+                        ${ac.cd ? `<span class="pill gold">CD ${ac.cd} (${esc(ac.saveAttr)})</span>` : ''}
+                        ${ac.scaledBuffLabel ? `<span class="pill green">${esc(ac.scaledBuffLabel)}</span>` : ''}
+                        ${ac.effectiveCost > 0 ? `<button class="small gold" onclick="useShikiActionCost(${idx}, ${ai})" title="Gastar ${ac.effectiveCost} PE do controlador">⚡ ${ac.effectiveCost} PE</button>` : ''}
                         ${ac.isManual ? '<span class="pill gold">Manual</span>' : ''}
                       </div>
                       <div class="btn-pair">
                         ${act.skill ? `<button class="small cyan" onclick="rollShikiActionHit(${idx}, ${ai})">1d20${fmtSign(ac.hitBonus)}</button>` : ''}
-                        ${ac.dmgFormula ? `<button class="small" onclick="rollShikiActionDmg(${idx}, ${ai})" title="${ac.isManual ? `Auto seria: ${esc(ac.autoDmgFormula)}` : ''}">${esc(ac.dmgFormula)}</button>` : ''}
+                        ${ac.dmgFormula ? `<button class="small ${ac.isHeal ? 'success' : ''}" onclick="rollShikiActionDmg(${idx}, ${ai})" title="${ac.isManual ? `Auto seria: ${esc(ac.autoDmgFormula)}` : ''}">${ac.isHeal ? '✚ ' : ''}${esc(ac.dmgFormula)}</button>` : ''}
                         <button class="small ${isOn ? 'success' : ''}" onclick="toggleShikiItemActive(${idx}, 'action', ${ai})">${isOn ? 'Ativo' : 'Off'}</button>
                         <button class="small" onclick="openUniversalEditor('shikiAction', ${ai}, { shikiIdx: ${idx} })">Editar</button>
                         <button class="small danger" onclick="removeShikiItem(${idx}, 'action', ${ai})">✕</button>
@@ -2390,7 +2556,7 @@ function renderPageVotos(c, calc) {
     <div class="grid-2" style="margin-bottom:14px;">
       <div class="card" style="border-color:rgba(245,158,11,0.4);">
         <div class="card-title">
-          <span style="color:#fcd34d;">Votos de Restrição (${votos.filter(v => v.status === 'Ativo').length} ativos • ${calc.activeVotosCount} selo(s))</span>
+          <span style="color:var(--text-gold);">Votos de Restrição (${votos.filter(v => v.status === 'Ativo').length} ativos • ${calc.activeVotosCount} selo(s))</span>
           <button class="small gold" onclick="addBlankVoto()">+ Novo Voto</button>
         </div>
         <p class="muted" style="margin:0 0 6px;">Referência do nível (p. 369): normalmente até <b>${calc.votosLimit} voto(s)</b> pelo seu Bônus de Maestria (+${calc.maestria})${calc.isRestringido ? ' (Restringidos normalmente não usam votos)' : ''}. <b>Sem limite obrigatório:</b> adicione quantos votos precisar.</p>
@@ -2408,7 +2574,7 @@ function renderPageVotos(c, calc) {
       const hasHoraExtra = (v.effects || []).some(e => e.type === 'horaExtra');
       return `
         <div class="item-box ${boxCls}" style="padding:14px; margin-bottom:12px;">
-          <div class="item-top" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.06);">
+          <div class="item-top" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border-subtle);">
             <strong class="detail-link" onclick="openDetailModal('voto', ${idx})">${esc(v.name || 'Voto de Restrição')} <span class="info-dot">ⓘ</span></strong>
             <div class="btn-pair">
               <span class="pill">${esc(v.type || 'Voto Próprio')}</span>
@@ -3091,7 +3257,11 @@ function openUniversalEditor(kind, editIndex = null, opts = {}) {
     actionType: item?.actionType || 'Complexa',
     dmgType: item?.dmgType || 'Impacto',
     attr: item?.attr || 'for',
-    skill: item?.skill || 'Luta',
+    skill: item?.skill ?? (kind === 'shikiAction' ? 'Luta' : 'Luta'),
+    saveAttr: item?.saveAttr || '',
+    scaleProfile: item?.scaleProfile || '',
+    actCost: item?.cost || 0,
+    costMode: item?.costMode || 'dmg',
     crit: item?.crit || 20,
     customBonusHit: item?.customBonusHit || 0,
     customBonusDmg: item?.customBonusDmg || 0,
@@ -3179,6 +3349,24 @@ function renderUniversalEditor() {
         <div class="field"><label>+ Dados de Dano (Manual)</label><input type="number" value="${es.customBonusDice || 0}" oninput="editorState.customBonusDice=+this.value||0" /></div>
         <div class="field"><label>+ Acerto Extra (Manual)</label><input type="number" value="${es.customBonusHit || 0}" oninput="editorState.customBonusHit=+this.value||0" /></div>
         <div class="field"><label>+ Dano Fixo Extra (Manual)</label><input type="number" value="${es.customBonusDmg || 0}" oninput="editorState.customBonusDmg=+this.value||0" /></div>
+        <div class="field"><label>TR do Alvo (CD Automática)</label>
+          <select onchange="editorState.saveAttr=this.value">
+            ${['', 'Fortitude', 'Reflexos', 'Vontade', 'Astúcia'].map(sv => `<option value="${sv}" ${es.saveAttr === sv ? 'selected' : ''}>${sv || '(Nenhum TR)'}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Escala Automática por Grau (LB)</label>
+          <select onchange="editorState.scaleProfile=this.value">
+            ${Object.entries(SHIKI_SCALE_LABELS).map(([k, lbl]) => `<option value="${k}" ${(es.scaleProfile || '') === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Custo PE (Ação c/ Custo)</label><input type="number" min="0" max="10" value="${es.actCost || 0}" oninput="editorState.actCost=Math.max(0,+this.value||0)" /></div>
+        <div class="field"><label>Bônus do Custo PE</label>
+          <select onchange="editorState.costMode=this.value">
+            <option value="dmg" ${(es.costMode || 'dmg') === 'dmg' ? 'selected' : ''}>+1d Dano/PE (depois +5)</option>
+            <option value="hit" ${es.costMode === 'hit' ? 'selected' : ''}>+2 Acerto/PE</option>
+            <option value="cd" ${es.costMode === 'cd' ? 'selected' : ''}>+2 CD/PE</option>
+          </select>
+        </div>
       </div>
     `;
   } else if (es.kind === 'aptitude') {
@@ -3473,6 +3661,10 @@ function saveUniversalEditor() {
       name, actionType: es.actionType || 'Complexa', range: es.range.trim(),
       dmg: es.dmg.trim(), manualDmgOverride: (es.manualDmgOverride || '').trim(),
       dmgType: es.dmgType.trim() || 'Impacto', attr: es.attr || 'for', skill: es.skill || '',
+      saveAttr: es.saveAttr || '',
+      scaleProfile: es.scaleProfile || '',
+      cost: Math.max(0, parseInt(es.actCost || 0, 10) || 0),
+      costMode: es.costMode || 'dmg',
       crit: parseInt(es.crit || 20, 10),
       customBonusHit: parseInt(es.customBonusHit || 0, 10),
       customBonusDmg: parseInt(es.customBonusDmg || 0, 10),
@@ -3548,7 +3740,7 @@ function openWeaponEditor(idx) {
         </div>
         <div class="item-box" style="margin-bottom:0; border-color:rgba(245,158,11,0.45);">
           <div class="field">
-            <label style="color:#fcd34d;">Substituir Fórmula de Dano Manualmente (Override — opcional)</label>
+            <label style="color:var(--text-gold);">Substituir Fórmula de Dano Manualmente (Override — opcional)</label>
             <input type="text" id="cwManualDmg" value="${esc(w.manualDmgOverride || '')}" placeholder="Ex.: 6d10+12 (deixe vazio para usar o cálculo automático)" />
           </div>
           <div class="small-text" style="margin-top:6px;">Cálculo automático atual (com atributos, propriedades, talentos e habilidades): <b>${esc(autoRef || '-')}</b></div>
@@ -3669,12 +3861,15 @@ function openShikigamiScreen(idx = null) {
 function saveShikigamiScreen(idx) {
   const c = currentChar();
   const isNew = idx === null;
-  const prev = isNew ? { attrs: { for: 10, des: 12, con: 10, int: 6, sab: 10, car: 6 }, pvCur: null, skills: ['Luta', 'Fortitude'], actionsList: [], featuresList: [], actions: '' } : c.shikigamis[idx];
+  const prev = isNew
+    ? { attrs: { for: 8, des: 8, con: 8, int: 8, sab: 8, car: 8 }, pvCur: null, skills: ['Luta', 'Fortitude'], actionsList: [], featuresList: [], actions: '', autoSlotCost: true, autoScaleActions: true }
+    : c.shikigamis[idx];
+  const newGrade = document.getElementById('shGrade')?.value || '4º Grau';
   const obj = {
     ...prev,
     name: (document.getElementById('shName')?.value || '').trim() || 'Invocação',
     kind: document.getElementById('shKind')?.value || 'Invocação',
-    grade: document.getElementById('shGrade')?.value || '4º Grau',
+    grade: newGrade,
     intermediary: (document.getElementById('shInter')?.value || '').trim(),
     caAttr: document.getElementById('shCaAttr')?.value || 'des',
     movAttr: document.getElementById('shMovAttr')?.value || 'des',
@@ -3687,6 +3882,11 @@ function saveShikigamiScreen(idx) {
     customBonusDmg: parseInt(document.getElementById('shDmgB')?.value || '0', 10),
     customBonusDice: parseInt(document.getElementById('shDiceB')?.value || '0', 10),
   };
+  if (isNew || obj.grade !== prev.grade) {
+    autoDistributeShikiAttrs(obj, newGrade);
+    const sc = computeShikigami(obj, computeSheet(c, getSharedNucleusBonuses(c)));
+    obj.pvCur = sc.pvMax;
+  }
   if (isNew) c.shikigamis.push(obj);
   else c.shikigamis[idx] = obj;
   closeOverlay();
@@ -3780,21 +3980,47 @@ function importFromCode() {
 
 function handleImportedPayload(parsed, sourceName) {
   if (Array.isArray(parsed.characters)) {
+    const idMap = new Map();
+    if (Array.isArray(parsed.folders) && parsed.folders.length) {
+      parsed.folders.forEach(f => {
+        if (!f || !f.id) return;
+        const newId = 'fld_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        idMap.set(String(f.id), newId);
+      });
+      parsed.folders.forEach(f => {
+        if (!f || !f.id) return;
+        const newId = idMap.get(String(f.id));
+        const mappedParent = f.parentId ? (idMap.get(String(f.parentId)) || null) : null;
+        folders.push({
+          id: newId,
+          name: String(f.name || 'Pasta Importada'),
+          parentId: mappedParent,
+          color: FOLDER_COLORS.includes(f.color) ? f.color : 'default',
+          collapsed: !!f.collapsed
+        });
+      });
+      saveFolders();
+    }
     parsed.characters.forEach(ch => {
       const norm = normalizeCharacter(ch);
       norm.id = 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      if (norm.folderId && idMap.has(norm.folderId)) norm.folderId = idMap.get(norm.folderId);
+      else if (idMap.size === 0 && viewMode === 'organizer' && !['all', 'pinned', 'root'].includes(organizerFilter)) norm.folderId = organizerFilter;
+      else if (norm.folderId && !folders.some(f => f.id === norm.folderId)) norm.folderId = null;
       characters.push(norm);
     });
     currentId = characters[characters.length - 1].id;
-    viewMode = 'sheet';
+    viewMode = Array.isArray(parsed.folders) && parsed.folders.length ? 'organizer' : 'sheet';
     renderApp();
-    showNoticeToast('Backup importado!', `${parsed.characters.length} fichas adicionadas de ${sourceName}.`, 'success');
+    showNoticeToast('Backup importado!', `${parsed.characters.length} ficha(s)${idMap.size ? ` e ${idMap.size} pasta(s)` : ''} adicionadas de ${sourceName}.`, 'success');
     return;
   }
   const charData = parsed.character || parsed;
   if (!charData.name || !charData.baseAttrs) throw new Error('inválido');
   const norm = normalizeCharacter(charData);
   norm.id = 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  if (previousView === 'organizer' && !['all', 'pinned', 'root'].includes(organizerFilter)) norm.folderId = organizerFilter;
+  else if (norm.folderId && !folders.some(f => f.id === norm.folderId)) norm.folderId = null;
   characters.push(norm);
   currentId = norm.id;
   viewMode = 'sheet';
@@ -3888,7 +4114,8 @@ function clampWizLevelUps() {
   });
 }
 
-function openWizard(mode) {
+function openWizard(mode, targetFolderId = undefined) {
+  if (targetFolderId !== undefined) wizardTargetFolderId = targetFolderId || null;
   const targetMode = mode === 'lvplus' ? 'lvplus' : (mode === 'lv1' ? 'lv1' : (wizState.mode || 'lv1'));
   wizState.mode = targetMode;
   wizState.step = 1;
@@ -3907,6 +4134,7 @@ function openWizard(mode) {
   }
   clampWizLevelUps();
   renderWizard();
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('wiz_start');
 }
 
 function setWizMode(mode) {
@@ -3930,6 +4158,7 @@ function setWizMethod(method) {
   else if (method === 'pointbuy') wizState.attrs = { for: 10, des: 10, con: 10, int: 10, sab: 10, car: 10 };
   clampWizLevelUps();
   renderWizard();
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('wiz_attrs');
 }
 
 function setWizBaseAttr(key, rawVal) {
@@ -3949,6 +4178,7 @@ function setWizBaseAttr(key, rawVal) {
   }
   clampWizLevelUps();
   renderWizard();
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('wiz_attrs');
 }
 
 function stepWizBaseAttr(key, delta) {
@@ -3963,6 +4193,7 @@ function assignWizFixedAttr(key, newVal) {
   wizState.attrs[key] = val;
   clampWizLevelUps();
   renderWizard();
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('wiz_attrs');
 }
 
 function stepWizLevelAttr(key, delta) {
@@ -4147,6 +4378,9 @@ function renderWizBaseAttrsBox() {
 function setWizStep(step) {
   wizState.step = step;
   renderWizard(true);
+  if (step === 2 && wizState.mode === 'lvplus' && typeof maybeShowTutorial === 'function') {
+    maybeShowTutorial('wiz_lvplus_step2');
+  }
 }
 function renderWizard(scrollToTop = false) {
   const isPlus = wizState.mode === 'lvplus';
@@ -4204,7 +4438,7 @@ function renderWizard(scrollToTop = false) {
       return `
         <div class="pb-card ${lvUp > 0 ? 'lv-boosted' : ''}">
           <div class="small-text" style="font-weight:800;">${a.name.toUpperCase()}</div>
-          <div class="num" style="font-size:1.35rem; font-weight:900; color:var(--text);">${tot} <span style="color:#38bdf8; font-size:0.95rem;">(${fmtSign(calcMod(tot))})</span></div>
+          <div class="num" style="font-size:1.35rem; font-weight:900; color:var(--text);">${tot} <span style="color:var(--text-cyan); font-size:0.95rem;">(${fmtSign(calcMod(tot))})</span></div>
           <div class="small-text">Base ${base} ${bonus ? `+ Orig. +${bonus}` : ''} ${lvUp ? `+ Nív. +${lvUp}` : ''} • Lim. ${cap}</div>
           <div class="pb-stepper">
             <button class="small" ${canDec ? '' : 'disabled'} onclick="stepWizLevelAttr('${a.key}', -1)">-</button>
@@ -4329,13 +4563,16 @@ function renderWizard(scrollToTop = false) {
 
 function finishWizard() {
   const ch = buildCharacterFromWizard(true);
+  if (wizardTargetFolderId) ch.folderId = wizardTargetFolderId;
+  wizardTargetFolderId = null;
   characters.push(normalizeCharacter(ch));
   currentId = ch.id;
   viewMode = 'sheet';
   activePage = 'combate';
-  renderApp({ preserveScroll: false });
+  renderApp({ preserveScroll: false, skipFeatureTutorials: true });
   window.scrollTo(0, 0);
   showNoticeToast('Ficha criada!', `${ch.name} (Nível ${ch.level}) pronta para jogar.`, 'success');
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('sheet_first_created');
 }
 
 // ---------------- MUTATIONS ----------------
@@ -4931,9 +5168,171 @@ function useConsumableItem(idx) {
   if (it.qty > 1) it.qty -= 1; else c.inventory.splice(idx, 1);
   renderApp();
 }
-function setShikiField(i, k, v) { currentChar().shikigamis[i][k] = v; renderApp(); }
+function autoDistributeShikiAttrs(sh, targetGrade) {
+  const g = SHIKI_GRADES[targetGrade || sh.grade || '4º Grau'] || SHIKI_GRADES['4º Grau'];
+  sh.attrs = sh.attrs || { for: 8, des: 8, con: 8, int: 8, sab: 8, car: 8 };
+  const keys = ['for', 'des', 'con', 'int', 'sab', 'car'];
+  // LB p. 276: minimum 6 (grants bonus points), max = g.maxAttr
+  keys.forEach(k => {
+    sh.attrs[k] = clamp(parseInt(sh.attrs[k] ?? 8, 10) || 8, 6, g.maxAttr);
+  });
+  let spent = keys.reduce((acc, k) => acc + (sh.attrs[k] - 8), 0);
+  let delta = g.pts - spent;
+  if (delta > 0) {
+    // Prioritize primary attributes (>=10) highest-first, then spill into others cleanly
+    const primaryFirst = [...keys].sort((a, b) => {
+      const aP = sh.attrs[a] >= 10 ? 1 : 0;
+      const bP = sh.attrs[b] >= 10 ? 1 : 0;
+      if (aP !== bP) return bP - aP;
+      return (sh.attrs[b] - sh.attrs[a]) || (['con','for','des','sab','int','car'].indexOf(a) - ['con','for','des','sab','int','car'].indexOf(b));
+    });
+    let guard = 300;
+    while (delta > 0 && guard-- > 0) {
+      let progressed = false;
+      for (const k of primaryFirst) {
+        if (delta <= 0) break;
+        if (sh.attrs[k] < g.maxAttr) {
+          sh.attrs[k]++;
+          delta--;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+  } else if (delta < 0) {
+    let rem = -delta;
+    const highFirst = [...keys].sort((a, b) => sh.attrs[b] - sh.attrs[a]);
+    let guard = 300;
+    while (rem > 0 && guard-- > 0) {
+      let progressed = false;
+      for (const k of highFirst) {
+        if (rem <= 0) break;
+        if (sh.attrs[k] > 6) {
+          sh.attrs[k]--;
+          rem--;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+  }
+}
+function autoDistributeShiki(i) {
+  const c = currentChar();
+  const sh = c.shikigamis[i];
+  if (!sh) return;
+  autoDistributeShikiAttrs(sh, sh.grade);
+  const sc = computeShikigami(sh, computeSheet(c, getSharedNucleusBonuses(c)));
+  sh.pvCur = sc.pvMax;
+  renderApp();
+  showNoticeToast('Atributos distribuídos!', `${sh.name || 'Invocação'} ajustada para ${sh.grade || '4º Grau'} (${sc.spentPts}/${sc.ptsBudget} pts).`, 'success');
+}
+function setShikiField(i, k, v) {
+  const c = currentChar();
+  const sh = c.shikigamis[i];
+  if (!sh) return;
+  if (k === 'grade') {
+    const oldGrade = sh.grade || '4º Grau';
+    sh.grade = v;
+    if (oldGrade !== v) {
+      autoDistributeShikiAttrs(sh, v);
+      const sc = computeShikigami(sh, computeSheet(c, getSharedNucleusBonuses(c)));
+      sh.pvCur = sc.pvMax;
+      showNoticeToast('Grau atualizado!', `${sh.name || 'Invocação'}: atributos e ações ajustados para ${v} (${sc.spentPts}/${sc.ptsBudget} pts).`, 'info');
+    }
+  } else {
+    sh[k] = v;
+  }
+  renderApp();
+}
 function setShikiFieldLive(i, k, v) { currentChar().shikigamis[i][k] = v; saveCharacters(); }
-function setShikiAttr(i, k, v) { currentChar().shikigamis[i].attrs[k] = Math.max(1, v || 8); renderApp(); }
+function setShikiAttr(i, k, v) {
+  const sh = currentChar().shikigamis[i];
+  if (!sh) return;
+  sh.attrs[k] = clamp(parseInt(v, 10) || 8, 1, 30);
+  renderApp();
+}
+function stepShikiAttr(i, k, delta) {
+  const sh = currentChar().shikigamis[i];
+  if (!sh) return;
+  sh.attrs = sh.attrs || { for: 8, des: 8, con: 8, int: 8, sab: 8, car: 8 };
+  sh.attrs[k] = clamp((parseInt(sh.attrs[k] ?? 8, 10) || 8) + delta, 6, 30);
+  renderApp();
+}
+function summonShikigami(i) {
+  const c = currentChar();
+  const sh = c.shikigamis[i];
+  if (!sh) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c));
+  const sc = computeShikigami(sh, calc);
+  const cr = ensureCR(c);
+  let remaining = sc.cost;
+  let fromReserva = 0;
+  if (calc.invocPeMax > 0) {
+    const curR = cr.invocPeCur ?? calc.invocPeMax;
+    fromReserva = Math.min(curR, remaining);
+    cr.invocPeCur = curR - fromReserva;
+    remaining -= fromReserva;
+  }
+  c.peCur = Math.max(0, (c.peCur ?? calc.peMax) - remaining);
+  sh.inField = true;
+  sh.pvCur = sh.wasDissipatedAtZero ? Math.max(1, Math.floor(sc.pvMax / 2)) : sc.pvMax;
+  cr.activeShikis = (c.shikigamis || []).filter(s => s && s.inField).length;
+  renderApp();
+  showNoticeToast(
+    `${sh.name} em campo!`,
+    `Custo: ${sc.cost} PE${fromReserva ? ` (${fromReserva} da Reserva)` : ''} • PV: ${sh.pvCur}/${sc.pvMax}${sh.wasDissipatedAtZero ? ' (½ PV após 0 PV)' : ''}.`,
+    'success'
+  );
+}
+function dismissShikigami(i, atZero = false) {
+  const c = currentChar();
+  const sh = c.shikigamis[i];
+  if (!sh) return;
+  sh.inField = false;
+  if (atZero) {
+    sh.pvCur = 0;
+    sh.wasDissipatedAtZero = true;
+  }
+  const cr = ensureCR(c);
+  cr.activeShikis = (c.shikigamis || []).filter(s => s && s.inField).length;
+  renderApp();
+  showNoticeToast(
+    atZero ? `${sh.name} dissipada (0 PV)` : `${sh.name} dissipada`,
+    atZero ? 'Retornará com metade dos PV máximos até o próximo descanso (LB p. 292).' : 'Mantém o PV atual ao ser reativada.',
+    atZero ? 'info' : 'success'
+  );
+}
+function useShikiActionCost(shIdx, actIdx) {
+  const c = currentChar();
+  const sh = c.shikigamis[shIdx];
+  const act = sh?.actionsList?.[actIdx];
+  if (!act) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c));
+  const sc = computeShikigami(sh, calc);
+  const ac = sc.actionsComputed[actIdx];
+  const cost = ac?.effectiveCost || 0;
+  if (cost <= 0) return;
+  c.peCur = Math.max(0, (c.peCur ?? calc.peMax) - cost);
+  renderApp();
+  showNoticeToast(`${act.name} (${sh.name})`, `-${cost} PE do controlador.`, 'info');
+}
+function toggleShikiAutoScale(i) {
+  const sh = currentChar().shikigamis[i];
+  if (!sh) return;
+  sh.autoScaleActions = sh.autoScaleActions === false ? true : false;
+  renderApp();
+}
+function toggleShikiAutoSlotCost(i) {
+  const sh = currentChar().shikigamis[i];
+  if (!sh) return;
+  sh.autoSlotCost = !sh.autoSlotCost;
+  renderApp();
+}
+function toggleShikiExtraSkills(i) {
+  shikiExtraSkillsOpen[i] = !shikiExtraSkillsOpen[i];
+  renderApp();
+}
 function removeShikigami(i) { currentChar().shikigamis.splice(i, 1); renderApp(); }
 function modShikiPV(i, d) {
   const c = currentChar(); const sh = c.shikigamis[i];
@@ -5051,6 +5450,7 @@ function shortRest() {
     const diceN = 1 + Math.floor(calc.level / 5);
     cr.econPeCur = rollExpression('Economia de Energia (Desc. Curto)', `${diceN}d${adv ? 6 : 4}`, 'normal') || 0;
   }
+  (c.shikigamis || []).forEach(sh => { if (sh) sh.wasDissipatedAtZero = false; });
   renderApp();
   showNoticeToast('Descanso Curto (2–4h)', `+${recPE} ${calc.isRestringido ? 'Vigor' : 'PE'} e recursos curtos restaurados!`, 'success');
 }
@@ -5068,6 +5468,12 @@ function longRest() {
   cr.cargas = {};
   cr.preparedTechs = ['', ''];
   c.concentrarAuraDisabled = [];
+  (c.shikigamis || []).forEach(sh => {
+    if (!sh) return;
+    sh.wasDissipatedAtZero = false;
+    const sc = computeShikigami(sh, calc);
+    sh.pvCur = sc.pvMax;
+  });
   if ((c.specAbilities || []).some(sa => sa && /Economia de Energia/.test(sa.name))) {
     const adv = (c.specAbilities || []).some(sa => sa && sa.name === 'Economia de Energia Avançada');
     const diceN = 1 + Math.floor(calc.level / 5);
@@ -5077,7 +5483,7 @@ function longRest() {
     if (nuc.nucleusGroup?.status === 'disabled') nuc.nucleusGroup.status = 'active';
   });
   renderApp();
-  showNoticeToast('Descanso Longo (8h)', `PV/PE/cargas cheios, auras restauradas e +${recInt} Integridade!`, 'success');
+  showNoticeToast('Descanso Longo (8h)', `PV/PE/cargas cheios, invocações e auras restauradas e +${recInt} Integridade!`, 'success');
 }
 function switchCharacter(id) { currentId = id; viewMode = 'sheet'; renderApp(); }
 function duplicateCharacter() {
@@ -7092,17 +7498,1085 @@ function setGolpeElemSlot(idx, val) {
   renderApp();
 }
 
+
+// ================================================================
+// v2.7 — ORGANIZADOR DE PASTAS/SUBPASTAS, TEMA CLARO/ESCURO & TUTORIAIS
+// ================================================================
+
+// ---------------- FOLDER / SUBFOLDER HELPERS & CRUD ----------------
+const FOLDER_COLOR_MAP = {
+  default: 'var(--border-hi)',
+  crimson: 'var(--crimson)',
+  cyan: 'var(--cyan)',
+  gold: 'var(--gold)',
+  green: 'var(--green)'
+};
+
+function getFolderById(id) {
+  if (!id) return null;
+  return folders.find(f => f.id === id) || null;
+}
+
+function getFolderPath(id) {
+  const parts = [];
+  const guard = new Set();
+  let cur = getFolderById(id);
+  while (cur && !guard.has(cur.id)) {
+    guard.add(cur.id);
+    parts.unshift(cur.name);
+    cur = cur.parentId ? getFolderById(cur.parentId) : null;
+  }
+  return parts.join(' / ');
+}
+
+function getFolderDepth(id) {
+  let d = 0;
+  const guard = new Set();
+  let cur = getFolderById(id);
+  while (cur && cur.parentId && !guard.has(cur.id)) {
+    guard.add(cur.id);
+    d++;
+    cur = getFolderById(cur.parentId);
+  }
+  return d;
+}
+
+function isFolderDescendant(candidateId, ancestorId) {
+  if (!candidateId || !ancestorId) return false;
+  if (candidateId === ancestorId) return true;
+  const guard = new Set();
+  let cur = getFolderById(candidateId);
+  while (cur && cur.parentId && !guard.has(cur.id)) {
+    guard.add(cur.id);
+    if (cur.parentId === ancestorId) return true;
+    cur = getFolderById(cur.parentId);
+  }
+  return false;
+}
+
+function getFolderDescendantIds(id) {
+  const out = new Set([id]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    folders.forEach(f => {
+      if (f.parentId && out.has(f.parentId) && !out.has(f.id)) {
+        out.add(f.id);
+        changed = true;
+      }
+    });
+  }
+  return out;
+}
+
+function countCharsInFolder(folderId, recursive = true) {
+  if (!folderId) return characters.filter(ch => !ch.folderId || !getFolderById(ch.folderId)).length;
+  const ids = recursive ? getFolderDescendantIds(folderId) : new Set([folderId]);
+  return characters.filter(ch => ch.folderId && ids.has(ch.folderId)).length;
+}
+
+function getIndentedFolderOptions(excludeId = null, parentId = null, depth = 0, out = []) {
+  folders
+    .filter(f => (f.parentId || null) === (parentId || null))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    .forEach(f => {
+      if (excludeId && (f.id === excludeId || isFolderDescendant(f.id, excludeId))) return;
+      out.push({ id: f.id, label: `${'— '.repeat(depth)}${f.name}`, color: f.color });
+      getIndentedFolderOptions(excludeId, f.id, depth + 1, out);
+    });
+  return out;
+}
+
+function createFolder(name, parentId = null, color = 'default') {
+  const clean = String(name || '').trim();
+  if (!clean) {
+    showNoticeToast('Nome obrigatório', 'Digite um nome para a pasta.', 'info');
+    return null;
+  }
+  const safeParent = (parentId && getFolderById(parentId)) ? parentId : null;
+  const f = {
+    id: 'fld_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    name: clean,
+    parentId: safeParent,
+    color: FOLDER_COLORS.includes(color) ? color : 'default',
+    collapsed: false
+  };
+  folders.push(f);
+  if (safeParent) {
+    const pf = getFolderById(safeParent);
+    if (pf) pf.collapsed = false;
+  }
+  saveFolders();
+  return f;
+}
+
+function renameFolder(id, newName, color = null) {
+  const f = getFolderById(id);
+  if (!f) return false;
+  const clean = String(newName || '').trim();
+  if (!clean) return false;
+  f.name = clean;
+  if (color && FOLDER_COLORS.includes(color)) f.color = color;
+  saveFolders();
+  return true;
+}
+
+function moveFolder(id, newParentId) {
+  const f = getFolderById(id);
+  if (!f) return false;
+  const target = newParentId || null;
+  if (target === id || (target && isFolderDescendant(target, id))) {
+    showNoticeToast('Movimento inválido', 'Não é possível mover uma pasta para dentro dela mesma ou de uma subpasta.', 'error');
+    return false;
+  }
+  f.parentId = target;
+  saveFolders();
+  return true;
+}
+
+function deleteFolder(id) {
+  const f = getFolderById(id);
+  if (!f) return false;
+  const promoteTo = f.parentId || null;
+  folders.forEach(child => {
+    if (child.parentId === id) child.parentId = promoteTo;
+  });
+  characters.forEach(ch => {
+    if (ch.folderId === id) ch.folderId = promoteTo;
+  });
+  folders = folders.filter(x => x.id !== id);
+  if (organizerFilter === id) organizerFilter = promoteTo || 'all';
+  if (folderRenamingId === id) folderRenamingId = null;
+  if (folderAddingSubTo === id) folderAddingSubTo = null;
+  saveFolders();
+  saveCharacters();
+  return true;
+}
+
+function toggleFolderCollapse(id, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const f = getFolderById(id);
+  if (!f) return;
+  f.collapsed = !f.collapsed;
+  saveFolders();
+  renderOrganizerView();
+}
+
+function moveCharacterToFolder(charId, folderId) {
+  const ch = characters.find(x => x.id === charId);
+  if (!ch) return false;
+  const target = (folderId && getFolderById(folderId)) ? folderId : null;
+  ch.folderId = target;
+  saveCharacters();
+  if (viewMode === 'organizer') renderOrganizerView();
+  else renderApp();
+  showNoticeToast('Ficha movida', `${ch.name} → ${target ? getFolderPath(target) : 'Raiz (Sem Pasta)'}.`, 'success');
+  return true;
+}
+
+function setCharacterRoleTag(charId, tag) {
+  const ch = characters.find(x => x.id === charId);
+  if (!ch) return;
+  ch.roleTag = ROLE_TAGS.includes(tag) ? tag : '';
+  saveCharacters();
+  renderApp();
+}
+
+function togglePinCharacter(charId) {
+  const ch = characters.find(x => x.id === charId);
+  if (!ch) return;
+  ch.pinned = !ch.pinned;
+  saveCharacters();
+  renderOrganizerView();
+}
+
+function duplicateCharacterById(charId) {
+  const src = characters.find(x => x.id === charId);
+  if (!src) return;
+  const copy = JSON.parse(JSON.stringify(src));
+  copy.id = 'char_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  copy.name = `${src.name} (Cópia)`;
+  characters.push(normalizeCharacter(copy));
+  saveCharacters();
+  renderApp();
+  showNoticeToast('Ficha duplicada', `${copy.name} criada.`, 'success');
+}
+
+function requestDeleteCharacterById(charId) {
+  const ch = characters.find(x => x.id === charId);
+  if (!ch) return;
+  openConfirmOverlay('Excluir Ficha', `Excluir "${ch.name}"? Essa ação não pode ser desfeita.`, `doDeleteCharacterById('${esc(ch.id)}')`);
+}
+
+function doDeleteCharacterById(charId) {
+  characters = characters.filter(x => x.id !== charId);
+  if (currentId === charId) currentId = characters[0]?.id || null;
+  saveCharacters();
+  closeOverlay();
+  showNoticeToast('Ficha excluída', 'Removida com sucesso.', 'info');
+}
+
+function openFoldersOrganizer(folderId = undefined) {
+  if (folderId !== undefined && folderId !== null) organizerFilter = folderId;
+  viewMode = 'organizer';
+  document.getElementById('topbarActions')?.classList.remove('mobile-open');
+  renderApp({ preserveScroll: false });
+  window.scrollTo(0, 0);
+  if (typeof maybeShowTutorial === 'function') maybeShowTutorial('tab_organizer');
+}
+
+function selectOrganizerFolder(id) {
+  organizerFilter = id || 'all';
+  folderAddingSubTo = null;
+  renderOrganizerView();
+}
+
+function toggleNewRootFolderForm() {
+  showNewRootFolderForm = !showNewRootFolderForm;
+  folderAddingSubTo = null;
+  folderRenamingId = null;
+  renderOrganizerView();
+}
+
+function submitNewRootFolder() {
+  const nm = document.getElementById('orgNewRootName')?.value || '';
+  const cl = document.getElementById('orgNewRootColor')?.value || 'default';
+  const f = createFolder(nm, null, cl);
+  if (f) {
+    showNewRootFolderForm = false;
+    organizerFilter = f.id;
+    renderOrganizerView();
+    showNoticeToast('Pasta criada!', `"${f.name}" pronta para receber fichas e subpastas.`, 'success');
+  }
+}
+
+function startAddSubfolder(parentId, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  folderAddingSubTo = folderAddingSubTo === parentId ? null : parentId;
+  showNewRootFolderForm = false;
+  folderRenamingId = null;
+  renderOrganizerView();
+}
+
+function submitNewSubfolder(parentId) {
+  const nm = document.getElementById('orgNewSubName')?.value || '';
+  const cl = document.getElementById('orgNewSubColor')?.value || 'default';
+  const f = createFolder(nm, parentId, cl);
+  if (f) {
+    folderAddingSubTo = null;
+    organizerFilter = f.id;
+    renderOrganizerView();
+    showNoticeToast('Subpasta criada!', `"${getFolderPath(f.id)}" pronta.`, 'success');
+  }
+}
+
+function startRenameFolder(id, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  folderRenamingId = folderRenamingId === id ? null : id;
+  folderAddingSubTo = null;
+  showNewRootFolderForm = false;
+  renderOrganizerView();
+}
+
+function submitRenameFolder(id) {
+  const nm = document.getElementById('orgRenameInput')?.value || '';
+  const cl = document.getElementById('orgRenameColor')?.value || 'default';
+  const np = document.getElementById('orgRenameParent')?.value ?? null;
+  const f = getFolderById(id);
+  if (!f) return;
+  renameFolder(id, nm, cl);
+  if (np !== null && np !== (f.parentId || '')) moveFolder(id, np || null);
+  folderRenamingId = null;
+  renderOrganizerView();
+  showNoticeToast('Pasta atualizada!', `"${f.name}" salva.`, 'success');
+}
+
+function requestDeleteFolder(id, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const f = getFolderById(id);
+  if (!f) return;
+  const dest = f.parentId ? getFolderById(f.parentId)?.name || 'pasta pai' : 'Raiz (Sem Pasta)';
+  openConfirmOverlay(
+    'Excluir Pasta',
+    `Excluir a pasta "${f.name}"? As fichas e subpastas dentro dela NÃO serão perdidas — serão movidas para "${dest}".`,
+    `doDeleteFolder('${esc(id)}')`
+  );
+}
+
+function doDeleteFolder(id) {
+  deleteFolder(id);
+  closeOverlay();
+  showNoticeToast('Pasta removida', 'Fichas e subpastas preservadas e promovidas.', 'info');
+}
+
+function setOrgSearch(v) {
+  folderSearchQuery = v;
+  const el = document.getElementById('orgSearchInput');
+  const pos = el?.selectionStart ?? v.length;
+  renderOrganizerView();
+  const after = document.getElementById('orgSearchInput');
+  if (after && after.focus) {
+    after.focus();
+    try { after.setSelectionRange(pos, pos); } catch {}
+  }
+}
+function setOrgRoleFilter(tag) { organizerRoleFilter = organizerRoleFilter === tag ? '' : tag; renderOrganizerView(); }
+function setOrgSort(v) { organizerSort = v || 'pinned'; renderOrganizerView(); }
+
+function exportFolderBackup(scope = 'all') {
+  let expFolders = folders;
+  let expChars = characters;
+  let fname = 'feiticeiros_e_maldicoes_backup_v2_7.json';
+  if (scope !== 'all' && getFolderById(scope)) {
+    const ids = getFolderDescendantIds(scope);
+    expFolders = folders.filter(f => ids.has(f.id)).map(f => ({
+      ...f,
+      parentId: ids.has(f.parentId) ? f.parentId : null
+    }));
+    expChars = characters.filter(ch => ch.folderId && ids.has(ch.folderId));
+    const slug = getFolderById(scope).name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32) || 'pasta';
+    fname = `fem_pasta_${slug}_v2_7.json`;
+  }
+  const payload = { version: '2.7', exportedAt: new Date().toISOString(), folders: expFolders, characters: expChars };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fname;
+  a.click();
+  showNoticeToast('Backup exportado!', `${expChars.length} ficha(s) e ${expFolders.length} pasta(s) em ${fname}.`, 'success');
+}
+
+// HTML5 Drag & Drop handlers (desktop bonus — mobile uses <select>)
+function onOrgDragStart(ev, charId) {
+  try {
+    ev.dataTransfer.setData('text/plain', charId);
+    ev.dataTransfer.effectAllowed = 'move';
+  } catch {}
+}
+function onOrgDragOverFolder(ev) {
+  ev.preventDefault();
+  ev.currentTarget?.classList?.add('org-drop-over');
+}
+function onOrgDragLeaveFolder(ev) {
+  ev.currentTarget?.classList?.remove('org-drop-over');
+}
+function onOrgDropOnFolder(ev, targetFolderId) {
+  ev.preventDefault();
+  ev.currentTarget?.classList?.remove('org-drop-over');
+  try {
+    const charId = ev.dataTransfer.getData('text/plain');
+    if (charId) moveCharacterToFolder(charId, targetFolderId || null);
+  } catch {}
+}
+
+function renderFolderTreeHtml(parentId = null, depth = 0) {
+  const kids = folders
+    .filter(f => (f.parentId || null) === (parentId || null))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  return kids.map(f => {
+    const hasChildren = folders.some(x => x.parentId === f.id);
+    const active = organizerFilter === f.id;
+    const cnt = countCharsInFolder(f.id, true);
+    const dotColor = FOLDER_COLOR_MAP[f.color] || FOLDER_COLOR_MAP.default;
+    const renameHtml = folderRenamingId === f.id ? `
+      <div class="org-inline-form" style="margin-left:${Math.min(depth, 4) * 12}px;">
+        <input type="text" id="orgRenameInput" value="${esc(f.name)}" placeholder="Nome da pasta" onkeydown="if(event.key==='Enter') submitRenameFolder('${esc(f.id)}')" />
+        <div class="org-inline-row">
+          <select id="orgRenameColor">
+            ${[['default','Cor: Padrão'],['crimson','Vermelho'],['cyan','Ciano'],['gold','Dourado'],['green','Verde']].map(([k,l]) => `<option value="${k}" ${f.color === k ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <select id="orgRenameParent">
+            <option value="" ${!f.parentId ? 'selected' : ''}>Nível Raiz</option>
+            ${getIndentedFolderOptions(f.id).map(opt => `<option value="${esc(opt.id)}" ${f.parentId === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="btn-pair">
+          <button class="small primary" onclick="submitRenameFolder('${esc(f.id)}')">Salvar</button>
+          <button class="small" onclick="folderRenamingId=null; renderOrganizerView()">Cancelar</button>
+        </div>
+      </div>
+    ` : '';
+    const subFormHtml = folderAddingSubTo === f.id ? `
+      <div class="org-inline-form" style="margin-left:${Math.min(depth + 1, 5) * 12}px;">
+        <input type="text" id="orgNewSubName" placeholder="Nome da subpasta..." onkeydown="if(event.key==='Enter') submitNewSubfolder('${esc(f.id)}')" />
+        <div class="org-inline-row">
+          <select id="orgNewSubColor">
+            ${[['default','Cor: Padrão'],['crimson','Vermelho'],['cyan','Ciano'],['gold','Dourado'],['green','Verde']].map(([k,l]) => `<option value="${k}">${l}</option>`).join('')}
+          </select>
+          <button class="small primary" onclick="submitNewSubfolder('${esc(f.id)}')">Criar</button>
+          <button class="small" onclick="folderAddingSubTo=null; renderOrganizerView()">✕</button>
+        </div>
+      </div>
+    ` : '';
+    return `
+      <div class="org-tree-node">
+        <div class="org-tree-item ${active ? 'active' : ''}" style="padding-left:${8 + Math.min(depth, 5) * 14}px;"
+          onclick="selectOrganizerFolder('${esc(f.id)}')"
+          ondragover="onOrgDragOverFolder(event)" ondragleave="onOrgDragLeaveFolder(event)" ondrop="onOrgDropOnFolder(event, '${esc(f.id)}')">
+          <span class="org-tree-caret" onclick="${hasChildren ? `toggleFolderCollapse('${esc(f.id)}', event)` : ''}">${hasChildren ? (f.collapsed ? '▸' : '▾') : '·'}</span>
+          <span class="org-folder-dot" style="background:${dotColor};"></span>
+          <span class="org-tree-name">${esc(f.name)}</span>
+          <span class="badge">${cnt}</span>
+          <span class="org-tree-actions">
+            <button class="org-icon-btn" title="Nova subpasta" onclick="startAddSubfolder('${esc(f.id)}', event)">+</button>
+            <button class="org-icon-btn" title="Editar / mover pasta" onclick="startRenameFolder('${esc(f.id)}', event)">✎</button>
+            <button class="org-icon-btn danger" title="Excluir pasta (preserva fichas)" onclick="requestDeleteFolder('${esc(f.id)}', event)">✕</button>
+          </span>
+        </div>
+        ${renameHtml}
+        ${subFormHtml}
+        ${!f.collapsed ? renderFolderTreeHtml(f.id, depth + 1) : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function renderOrganizerView() {
+  const el = document.getElementById('organizerView');
+  if (!el) return;
+  const activeFolder = !['all', 'pinned', 'root'].includes(organizerFilter) ? getFolderById(organizerFilter) : null;
+  if (!['all', 'pinned', 'root'].includes(organizerFilter) && !activeFolder) organizerFilter = 'all';
+
+  // Breadcrumb chain
+  const crumbs = [];
+  if (activeFolder) {
+    const guard = new Set();
+    let cur = activeFolder;
+    while (cur && !guard.has(cur.id)) {
+      guard.add(cur.id);
+      crumbs.unshift(cur);
+      cur = cur.parentId ? getFolderById(cur.parentId) : null;
+    }
+  }
+
+  // Filter characters
+  let list = [...characters];
+  if (organizerFilter === 'pinned') list = list.filter(ch => ch.pinned);
+  else if (organizerFilter === 'root') list = list.filter(ch => !ch.folderId || !getFolderById(ch.folderId));
+  else if (activeFolder) {
+    const ids = getFolderDescendantIds(activeFolder.id);
+    list = list.filter(ch => ch.folderId && ids.has(ch.folderId));
+  }
+  if (organizerRoleFilter) list = list.filter(ch => (ch.roleTag || '') === organizerRoleFilter);
+  const q = normalizePt(folderSearchQuery || '');
+  if (q) {
+    list = list.filter(ch => normalizePt(`${ch.name} ${ch.origin} ${formatSpecLabel(ch)} ${ch.technique?.name || ''} ${ch.roleTag || ''} ${ch.player || ''}`).includes(q));
+  }
+  list.sort((a, b) => {
+    if (organizerSort === 'level') return (b.level - a.level) || a.name.localeCompare(b.name, 'pt-BR');
+    if (organizerSort === 'name') return a.name.localeCompare(b.name, 'pt-BR');
+    return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.name.localeCompare(b.name, 'pt-BR');
+  });
+
+  // Child subfolders to show as quick tiles
+  const directSubfolders = activeFolder
+    ? folders.filter(f => f.parentId === activeFolder.id)
+    : (organizerFilter === 'all' ? folders.filter(f => !f.parentId) : []);
+
+  const allFolderOpts = getIndentedFolderOptions(null);
+  const targetForNew = activeFolder ? activeFolder.id : null;
+  const roleBadgeClass = { Jogador: 'cyan', NPC: '', 'Vilão': 'crimson', Aliado: 'green', 'Maldição': 'gold' };
+
+  el.innerHTML = `
+    <div class="org-layout">
+      <aside class="org-sidebar card">
+        <div class="card-title" style="margin-bottom:9px;">
+          <span>📁 Pastas</span>
+          <button class="small primary" onclick="toggleNewRootFolderForm()">+ Pasta</button>
+        </div>
+        ${showNewRootFolderForm ? `
+          <div class="org-inline-form">
+            <input type="text" id="orgNewRootName" placeholder="Ex: Campanha Shibuya, Vilões..." onkeydown="if(event.key==='Enter') submitNewRootFolder()" />
+            <div class="org-inline-row">
+              <select id="orgNewRootColor">
+                ${[['default','Cor: Padrão'],['crimson','Vermelho'],['cyan','Ciano'],['gold','Dourado'],['green','Verde']].map(([k,l]) => `<option value="${k}">${l}</option>`).join('')}
+              </select>
+              <button class="small primary" onclick="submitNewRootFolder()">Criar</button>
+              <button class="small" onclick="toggleNewRootFolderForm()">✕</button>
+            </div>
+          </div>
+        ` : ''}
+        <div class="org-smart-views">
+          <div class="org-tree-item ${organizerFilter === 'all' ? 'active' : ''}" onclick="selectOrganizerFolder('all')">
+            <span>📋</span><span class="org-tree-name">Todas as Fichas</span><span class="badge">${characters.length}</span>
+          </div>
+          <div class="org-tree-item ${organizerFilter === 'pinned' ? 'active' : ''}" onclick="selectOrganizerFolder('pinned')">
+            <span>📌</span><span class="org-tree-name">Fixadas</span><span class="badge">${characters.filter(ch => ch.pinned).length}</span>
+          </div>
+          <div class="org-tree-item ${organizerFilter === 'root' ? 'active' : ''}"
+            onclick="selectOrganizerFolder('root')"
+            ondragover="onOrgDragOverFolder(event)" ondragleave="onOrgDragLeaveFolder(event)" ondrop="onOrgDropOnFolder(event, null)">
+            <span>📂</span><span class="org-tree-name">Raiz (Sem Pasta)</span><span class="badge">${countCharsInFolder(null)}</span>
+          </div>
+        </div>
+        <div class="org-tree-list">
+          ${renderFolderTreeHtml(null, 0) || '<div class="small-text" style="padding:8px;">Crie sua primeira pasta acima para organizar campanhas, jogadores, NPCs e maldições!</div>'}
+        </div>
+        <div style="margin-top:12px; padding-top:10px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:6px;">
+          <button class="small cyan" onclick="exportFolderBackup('all')">📤 Exportar Backup Completo</button>
+          <button class="small" onclick="goHome()">← Voltar ao Início</button>
+        </div>
+      </aside>
+
+      <section class="org-main card">
+        <div class="org-breadcrumb-bar">
+          <div class="org-breadcrumb">
+            <span class="org-crumb" onclick="selectOrganizerFolder('all')">🏠 Todas</span>
+            ${organizerFilter === 'pinned' ? '<span class="muted">›</span><span>📌 Fixadas</span>' : ''}
+            ${organizerFilter === 'root' ? '<span class="muted">›</span><span>📂 Sem Pasta</span>' : ''}
+            ${crumbs.map(cr => `<span class="muted">›</span><span class="org-crumb" onclick="selectOrganizerFolder('${esc(cr.id)}')">📁 ${esc(cr.name)}</span>`).join('')}
+          </div>
+          <div class="btn-pair">
+            ${activeFolder ? `<button class="small" onclick="startAddSubfolder('${esc(activeFolder.id)}')">+ Subpasta aqui</button>` : ''}
+            ${activeFolder ? `<button class="small cyan" onclick="exportFolderBackup('${esc(activeFolder.id)}')">📤 Exportar Pasta</button>` : ''}
+            <button class="small primary" onclick="openWizard('lv1', ${targetForNew ? `'${esc(targetForNew)}'` : 'null'})">+ Nova Ficha${activeFolder ? ' aqui' : ''}</button>
+            <button class="small gold" onclick="openWizard('lvplus', ${targetForNew ? `'${esc(targetForNew)}'` : 'null'})">⚡ Nível+</button>
+            <button class="small cyan" onclick="openImportOnlyScreen()">📥 Importar JSON</button>
+          </div>
+        </div>
+
+        <div class="org-toolbar">
+          <input type="text" id="orgSearchInput" value="${esc(folderSearchQuery)}" placeholder="Buscar por nome, origem, classe, técnica ou jogador..." oninput="setOrgSearch(this.value)" />
+          <select onchange="setOrgSort(this.value)">
+            <option value="pinned" ${organizerSort === 'pinned' ? 'selected' : ''}>Ordenar: Fixadas + Nome</option>
+            <option value="level" ${organizerSort === 'level' ? 'selected' : ''}>Ordenar: Nível ↓</option>
+            <option value="name" ${organizerSort === 'name' ? 'selected' : ''}>Ordenar: Nome A–Z</option>
+          </select>
+        </div>
+
+        <div class="org-role-bar">
+          <span class="small-text" style="font-weight:800;">Filtrar:</span>
+          <span class="cond-chip ${organizerRoleFilter === '' ? 'prop-on' : ''}" onclick="setOrgRoleFilter('')">Todos</span>
+          ${ROLE_TAGS.filter(Boolean).map(rt => `<span class="cond-chip ${organizerRoleFilter === rt ? 'active' : ''}" onclick="setOrgRoleFilter('${rt}')">${rt}</span>`).join('')}
+        </div>
+
+        ${directSubfolders.length ? `
+          <div class="org-subfolder-grid">
+            ${directSubfolders.map(sf => `
+              <div class="org-subfolder-tile" onclick="selectOrganizerFolder('${esc(sf.id)}')"
+                ondragover="onOrgDragOverFolder(event)" ondragleave="onOrgDragLeaveFolder(event)" ondrop="onOrgDropOnFolder(event, '${esc(sf.id)}')">
+                <span class="org-folder-dot" style="background:${FOLDER_COLOR_MAP[sf.color] || FOLDER_COLOR_MAP.default};"></span>
+                <div style="min-width:0; flex:1;">
+                  <div class="org-sf-name">📁 ${esc(sf.name)}</div>
+                  <div class="small-text">${countCharsInFolder(sf.id, true)} ficha(s)</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="org-sheet-grid">
+          ${list.map(ch => {
+            const calc = computeSheet(ch, typeof getSharedNucleusBonuses === 'function' ? getSharedNucleusBonuses(ch) : null);
+            const fPath = ch.folderId ? getFolderPath(ch.folderId) : '';
+            const linked = typeof getLinkedNuclei === 'function' ? getLinkedNuclei(ch) : [];
+            return `
+              <div class="org-sheet-card ${ch.pinned ? 'pinned' : ''}" draggable="true" ondragstart="onOrgDragStart(event, '${esc(ch.id)}')">
+                <div class="org-card-top">
+                  <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+                    <span class="dossier-grade">${esc(ch.grade || '4º Grau')}</span>
+                    <span class="pill cyan">NÍV ${ch.level}</span>
+                    ${ch.roleTag ? `<span class="pill ${roleBadgeClass[ch.roleTag] || ''}">${esc(ch.roleTag)}</span>` : ''}
+                    ${linked.length >= 2 ? `<span class="pill gold">🔗 ${linked.length} Núcleos</span>` : ''}
+                  </div>
+                  <button class="org-icon-btn ${ch.pinned ? 'pinned-on' : ''}" title="${ch.pinned ? 'Desafixar ficha' : 'Fixar no topo'}" onclick="togglePinCharacter('${esc(ch.id)}')">📌</button>
+                </div>
+                <div class="dossier-name" style="cursor:pointer;" onclick="openCharacter('${esc(ch.id)}')">${esc(ch.name)}</div>
+                <div class="dossier-meta">${esc(ch.origin)} • ${esc(formatSpecLabel(ch))}${ch.technique?.name ? ` • ${esc(ch.technique.name)}` : ''}</div>
+                <div class="org-stats-row">
+                  <span class="pill crimson">PV ${ch.pvCur ?? calc.pvMax}/${calc.pvMax}</span>
+                  <span class="pill cyan">${calc.isRestringido ? 'Vigor' : 'PE'} ${ch.peCur ?? calc.peMax}/${calc.peMax}</span>
+                  <span class="pill">CA ${calc.ca.total}</span>
+                  <span class="pill">${calc.movimento}m</span>
+                </div>
+                ${fPath ? `<div class="small-text" style="color:var(--text-cyan); margin-top:6px;">📁 ${esc(fPath)}</div>` : ''}
+                <div class="org-card-foot">
+                  <select onchange="moveCharacterToFolder('${esc(ch.id)}', this.value)" title="Mover para pasta">
+                    <option value="" ${!ch.folderId ? 'selected' : ''}>📂 Sem Pasta (Raiz)</option>
+                    ${allFolderOpts.map(opt => `<option value="${esc(opt.id)}" ${ch.folderId === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
+                  </select>
+                  <select onchange="setCharacterRoleTag('${esc(ch.id)}', this.value)" title="Etiqueta / Papel">
+                    ${ROLE_TAGS.map(rt => `<option value="${esc(rt)}" ${(ch.roleTag || '') === rt ? 'selected' : ''}>${rt || 'Etiqueta...'}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="btn-pair" style="margin-top:8px;">
+                  <button class="small primary" style="flex:1;" onclick="openCharacter('${esc(ch.id)}')">Abrir Ficha →</button>
+                  <button class="small" onclick="duplicateCharacterById('${esc(ch.id)}')" title="Duplicar">📋</button>
+                  <button class="small danger" onclick="requestDeleteCharacterById('${esc(ch.id)}')" title="Excluir">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('') || `<div class="item-box muted" style="grid-column:1 / -1;">Nenhuma ficha encontrada neste filtro. Clique em <b>+ Nova Ficha${activeFolder ? ' aqui' : ''}</b> para criar ou arraste fichas para cá!</div>`}
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+// ---------------- DARK / LIGHT THEME SYSTEM ----------------
+const THEME_STORAGE_KEY = 'fem_v2_theme';
+
+function getTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function applyTheme(theme) {
+  const t = theme === 'light' ? 'light' : 'dark';
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.theme = t;
+  }
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, t);
+  } catch {}
+  syncThemeButtons();
+}
+
+function toggleTheme() {
+  applyTheme(getTheme() === 'light' ? 'dark' : 'light');
+}
+
+function syncThemeButtons() {
+  const t = (typeof document !== 'undefined' && document.documentElement?.dataset?.theme) || getTheme();
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) {
+    btn.textContent = t === 'light' ? '🌙 Escuro' : '☀️ Claro';
+    btn.title = t === 'light' ? 'Alternar para Modo Escuro' : 'Alternar para Modo Claro';
+  }
+}
+
+// ---------------- INTERACTIVE FIRST-TIME TUTORIAL SYSTEM (25 GUIDES) ----------------
+const TUTORIAL_STORAGE_KEY = 'fem_v2_tutorial';
+let tutorialState = { enabled: false, dismissedAll: false, seen: {}, initialized: false };
+let activeTutorialId = null;
+
+const TUTORIAL_STEPS = [
+  // Criação da Primeira Ficha (5)
+  {
+    id: 'home_welcome', cat: 'Criação', title: 'Bem-vindo ao Feiticeiros & Maldições!',
+    intro: 'Detectamos que esta é a sua primeira vez neste navegador. Ativamos dicas rápidas para te guiar na criação da sua primeira ficha!',
+    bullets: [
+      'Use + Nova Ficha (Nív. 1) para começar do zero seguindo o Livro Básico.',
+      'Use ⚡ Fichas Nível+ para já criar um personagem acima do nível 1 com pontos de atributo distribuídos.',
+      'No topo você encontra sempre 📁 Pastas, ☀️ Claro / 🌙 Escuro e ❓ Guia.'
+    ],
+    where: 'Você pode rever qualquer dica ou desligar os pop-ups no botão ❓ Guia no topo.'
+  },
+  {
+    id: 'wiz_start', cat: 'Criação', title: 'Criador Automático de Ficha',
+    intro: 'Escolha o modo, nome, nível, Origem e Especialização — o site calcula PV, PE/Vigor, CA, perícias e progressão sozinho.',
+    bullets: [
+      'Alterne entre + Nova Ficha (Nível 1) e ⚡ Fichas Nível+ (Nív. 2–20) a qualquer momento.',
+      'Origens como Herdado, Derivado, Restringido, Feto Amaldiçoado e Corpo Amaldiçoado liberam escolhas automáticas na ficha.'
+    ],
+    where: 'As opções de classe e clã ficam disponíveis logo após finalizar, na aba Habilidades & Aliados.'
+  },
+  {
+    id: 'wiz_attrs', cat: 'Criação', title: 'Como Distribuir Atributos',
+    intro: 'Você tem 3 métodos de distribuição base antes dos bônus de Origem:',
+    bullets: [
+      'Compra por Pontos: orçamento de 17 pontos, cada atributo base vai de 8 até o máximo de 15 (LB p. 24).',
+      'Valores Fixos: distribui [15, 14, 13, 12, 10, 8] com troca automática.',
+      'Rolagem / Manual: role 4d6 (descarta menor) ou digite livremente.'
+    ],
+    where: 'Os bônus de Origem e níveis somam automaticamente por cima da sua base!'
+  },
+  {
+    id: 'wiz_lvplus_step2', cat: 'Criação', title: 'Fichas Nível+: Pontos dos Níveis Passados',
+    intro: 'Neste passo você escolhe onde investir os pontos de atributo ganhos ao subir até o nível selecionado.',
+    bullets: [
+      'O orçamento já reflete sua especialização e origem (ex.: marcos de nível 4, 8, 12, 16, 20).',
+      'Use os botões + e - sem perder o scroll — no celular a tela permanece onde você está!'
+    ],
+    where: 'Depois de criar a ficha, você ainda pode ajustar atributos quando quiser na aba Combate.'
+  },
+  {
+    id: 'sheet_first_created', cat: 'Criação', title: 'Sua Primeira Ficha Está Pronta!',
+    intro: 'Tudo é salvo automaticamente no seu navegador. Explore a estrutura da ficha:',
+    bullets: [
+      'Topo: Nome, Nível, PV, PE/Vigor, Integridade da Alma, CA, Iniciativa, Atenção e CDs.',
+      'Barra de Ações da Ficha: Descanso Curto/Longo, Pasta atual, Exportar JSON, Duplicar e Excluir — tudo visível!',
+      'Clique em qualquer item sublinhado ou com (ⓘ) para abrir a descrição detalhada.'
+    ],
+    where: 'Navegue pelas abas abaixo do cabeçalho para descobrir cada módulo automático.'
+  },
+
+  // Abas & Organizador (11)
+  {
+    id: 'tab_combate', cat: 'Abas', title: 'Aba: Combate',
+    intro: 'Seu painel principal durante o turno.',
+    bullets: [
+      'Role atributos, iniciativa, Dados de Vida e Testes de Morte clicando nos valores.',
+      'Adicione armas (+ Do Livro, + Criar Arma ou + Punhos) e role acerto e dano já com todos os bônus.',
+      'Habilidades especiais (Empolgação, Preparo, Concentrar Aura, Núcleos) aparecem na Barra de Combate Rápida.'
+    ],
+    where: 'Condições ativas acima das abas afetam automaticamente suas rolagens e CA.'
+  },
+  {
+    id: 'tab_pericias', cat: 'Abas', title: 'Aba: Perícias',
+    intro: 'Lista completa de perícias e testes de resistência.',
+    bullets: [
+      'Clique no botão lateral para alternar entre Sem treino, Maestria (M) e Especialista (E).',
+      'O bônus azul já inclui atributo, ½ nível, maestria, aptidões, origem, itens e condições — clique para rolar d20!'
+    ],
+    where: 'Use o campo "Outros" para somar bônus situacionais manuais.'
+  },
+  {
+    id: 'tab_habilidades', cat: 'Abas', title: 'Aba: Habilidades & Aliados',
+    intro: 'Aqui ficam sua Origem/Clã, Dádivas, Anatomias, Especializações, Talentos e Aliados.',
+    bullets: [
+      'Adicione itens pelo catálogo (+ Do Livro) ou crie personalizados (+ Criar).',
+      'Itens com escolhas (manobras, perícias, elementos, armas dedicadas) exibem seletores automáticos aqui.',
+      'Botões Ativo/Off ligam ou desligam efeitos; botões ⚡ Usar descontam custos no turno.'
+    ],
+    where: 'Aliados companheiros somam bônus automáticos assim que marcados como ativos.'
+  },
+  {
+    id: 'tab_tecnica', cat: 'Abas', title: 'Aba: Perfil Amaldiçoado',
+    intro: 'Configure sua Técnica Inata, habilidades, Aptidões Amaldiçoadas e Expansão de Domínio.',
+    bullets: [
+      'Distribua seus níveis de Aptidão (Energia, Controle, Barreira, Domínio, Reversa).',
+      'Adicione habilidades do catálogo das 29 técnicas — reduções de PE/Vigor máximo e toggles aplicam sozinhos!',
+      'Ative sua Expansão de Domínio com 1 clique para aplicar bônus de CD, Dano e contador de rodadas.'
+    ],
+    where: 'Use o botão + Do Livro em cada seção para explorar todo o catálogo.'
+  },
+  {
+    id: 'tab_inventario', cat: 'Abas', title: 'Aba: Arsenal & Itens',
+    intro: 'Gerencie armas, uniforme, escudo, kits de ofício e itens especiais.',
+    bullets: [
+      'Equipe/desequipe itens para ativar ou remover automaticamente seus bônus e espaços.',
+      'Uniformes e escudos aceitam propriedades (como Resiliente, Isolante e Propulsor) que recalculam CA e RD.',
+      'Kits aplicam maestria no ofício e botões de rolagem de criação.'
+    ],
+    where: 'Todas as armas equipadas aparecem automaticamente na tabela da aba Combate.'
+  },
+  {
+    id: 'tab_shikigamis', cat: 'Abas', title: 'Aba: Invocações',
+    intro: 'Controle Shikigamis, Corpos Amaldiçoados e Maldições com automação completa.',
+    bullets: [
+      'Ao mudar o Grau (4º ao Especial), os atributos, PV, CA, bônus de características, dados das ações e CD dos TRs escalam automaticamente!',
+      'Use ⚡ Invocar (-PE) para gastar da Reserva primeiro e depois do PE; use 0 PV caso caia (volta com ½ PV até descanso).',
+      'Os botões + e - nos atributos permitem ajustar até o mínimo 6 (ganhando pontos extras conforme LB p. 276).'
+    ],
+    where: 'Clique em + Do Livro para importar invocações canônicas (Cão Divino, Nue, Rika, Garuda, Mahoraga...).'
+  },
+  {
+    id: 'tab_treinamentos', cat: 'Abas', title: 'Aba: Treinamentos',
+    intro: 'Acompanhe as 11 trilhas de interlúdio do Livro Básico.',
+    bullets: [
+      'Marque cada etapa concluída — PV, PE, Vigor, movimento, dano desarmado e aptidões atualizam automaticamente.',
+      'Escolha no topo os alvos de Manejo de Arma, Treino de Perícia e Compreensão.'
+    ],
+    where: 'Os efeitos ficam sempre sincronizados na aba Combate e Perícias.'
+  },
+  {
+    id: 'tab_votos', cat: 'Abas', title: 'Aba: Votos de Restrição',
+    intro: 'Crie pactos personalizados sem limite artificial.',
+    bullets: [
+      'Combine benefícios e penalidades estruturadas — enquanto ativo, o Voto altera sua ficha automaticamente.',
+      'Marque um Voto como Quebrado ou Inativo para suspender seus bônus.'
+    ],
+    where: 'A barra de selos indica apenas sua referência de nível.'
+  },
+  {
+    id: 'tab_historia', cat: 'Abas', title: 'Aba: História',
+    intro: 'Registre aparência, personalidade, histórico e anotações de sessão.',
+    bullets: [
+      'Tudo salva automaticamente conforme você digita — ótimo para registrar pistas da campanha.'
+    ],
+    where: 'As anotações também viajam junto quando você exporta o JSON da ficha.'
+  },
+  {
+    id: 'tab_compendio', cat: 'Abas', title: 'Aba: Compêndio',
+    intro: 'Enciclopédia rápida offline com busca instantânea de todo o sistema.',
+    bullets: [
+      'Consulte Técnicas, Habilidades, Invocações, Talentos, Aptidões, Armas, Itens, Anatomias, Dádivas e Kits sem sair da ficha.'
+    ],
+    where: 'Use os filtros de categoria no topo do Compêndio para achar qualquer regra rápido.'
+  },
+  {
+    id: 'tab_organizer', cat: 'Abas', title: 'Organizador de Pastas & Subpastas',
+    intro: 'Feito para jogadores e mestres gerenciarem campanhas inteiras direto no navegador!',
+    bullets: [
+      'Crie pastas e subpastas ilimitadas com cores (ex.: Campanha Shibuya › Vilões › Grau Especial).',
+      'Arraste cards de ficha no desktop OU use o seletor "Mover para pasta" no celular.',
+      'Use Fixar (📌), Etiquetas (Jogador, NPC, Vilão, Aliado, Maldição), busca e Exportar/Importar Backup de pastas.'
+    ],
+    where: 'Ao criar uma ficha estando dentro de uma pasta, ela já entra organizada automaticamente lá!'
+  },
+
+  // Habilidades que adicionam elementos na UI (9)
+  {
+    id: 'feat_empolgacao', cat: 'Mecânicas', title: 'Empolgação (Lutador) Desbloqueada!',
+    intro: 'Sua Barra de Combate Rápida ganhou o painel exclusivo de Empolgação!',
+    bullets: [
+      'Clique nos pips 1–5 (ou + / ↺) para controlar seu nível de empolgação durante a luta.',
+      'Escolha suas Manobras e Finalizadoras em Habilidades & Aliados — elas viram botões rápidos aqui!',
+      'Com Empolgação Máxima, clique no dado dourado para rolar o bônus (+FOR/DES incluído).'
+    ],
+    where: 'Aba Combate → Barra de Combate Rápida (card EMPOLGAÇÃO).'
+  },
+  {
+    id: 'feat_concentrar_aura', cat: 'Mecânicas', title: 'Concentrar Aura Ativa na Interface!',
+    intro: 'Agora você pode suspender auras ativas para converter energia em dano bruto.',
+    bullets: [
+      'Clique nas auras listadas para desabilitá-las (até 1 + Apt. Energia): CA/RD delas somem de verdade e cada uma soma +1d8 de Força nas suas armas!',
+      'Use ↺ Restaurar Auras quando quiser reativar tudo em 1 clique.'
+    ],
+    where: 'Aba Combate → faixa amarela tracejada "Concentrar Aura".'
+  },
+  {
+    id: 'feat_aura_elemental', cat: 'Mecânicas', title: 'Aura Elemental Configurável!',
+    intro: 'Você desbloqueou o controle rápido de Aura Elemental (incluindo Criatura Mística Âmbar).',
+    bullets: [
+      'Escolha o elemento no seletor e ligue/desligue quando quiser.',
+      'Com Aura Elemental Aprimorada ativa, o dado elemental extra e a resistência aparecem automaticamente nas armas e no topo!'
+    ],
+    where: 'Aba Combate → faixa de Aura.'
+  },
+  {
+    id: 'feat_preparo_golpe', cat: 'Mecânicas', title: 'Preparo & Golpe Especial Desbloqueados!',
+    intro: 'Sua Barra de Combate Rápida exibe agora os recursos de Especialista em Combate.',
+    bullets: [
+      'Controle seus Pontos de Preparo, use Artes do Combate e abra o montador de Golpe Especial (propriedades + elementos).'
+    ],
+    where: 'Aba Combate → Barra de Combate Rápida.'
+  },
+  {
+    id: 'feat_controlador_bar', cat: 'Mecânicas', title: 'Painel de Controlador Ativado!',
+    intro: 'Você ganhou controles rápidos para administrar invocações em campo.',
+    bullets: [
+      'Acompanhe a Reserva para Invocação, invocações em campo, Apogeu (Sintonizado/Disperso) e Invocação Às.',
+      'Na aba Invocações, use ⚡ Invocar (-PE) para sincronizar automaticamente o contador!'
+    ],
+    where: 'Aba Combate (resumo rápido) + Aba Invocações (fichas completas).'
+  },
+  {
+    id: 'feat_suporte_bar', cat: 'Mecânicas', title: 'Painel de Suporte Ativado!',
+    intro: 'Seus usos de Suporte, Medicina Infalível e Presença Inspiradora agora têm botões rápidos.',
+    bullets: [
+      'Acompanhe usos restantes e recupere tudo com 1 clique no Descanso Curto ou Longo.'
+    ],
+    where: 'Aba Combate → Barra de Combate Rápida.'
+  },
+  {
+    id: 'feat_nucleos', cat: 'Mecânicas', title: 'Núcleos Conectados (Corpo Amaldiçoado)',
+    intro: 'Você pode ligar múltiplas fichas como núcleos do mesmo personagem!',
+    bullets: [
+      'Núcleos conectados compartilham Integridade da Alma, Técnica Principal e bônus de Núcleos Reforçados/Especializados.',
+      'Use a faixa azul 🔗 NÚCLEOS no Combate para trocar de núcleo com 1 clique.'
+    ],
+    where: 'Gerencie/vincule na aba Habilidades & Aliados; troque rápido na aba Combate.'
+  },
+  {
+    id: 'feat_dominio', cat: 'Mecânicas', title: 'Expansão de Domínio Pronta!',
+    intro: 'Sua ficha pode ativar a Expansão de Domínio diretamente na interface.',
+    bullets: [
+      'Ao ativar na aba Perfil Amaldiçoado, um banner vermelho aparece no topo com contador de rodadas, Dano Ambiental e Confronto de Domínio.'
+    ],
+    where: 'Aba Perfil Amaldiçoado → Expansão de Domínio.'
+  },
+  {
+    id: 'feat_tech_sustentadas', cat: 'Mecânicas', title: 'Habilidades Sustentadas / Toggle',
+    intro: 'Você adicionou uma habilidade de técnica com efeito contínuo (ex.: Fluxo das Escamas Vermelhas, Amplificação do Infinito, Jackpot).',
+    bullets: [
+      'Ligue/desligue o toggle para aplicar ou remover automaticamente CA, RD, movimento e dados extras!'
+    ],
+    where: 'Aba Combate (atalho rápido) ou Perfil Amaldiçoado (botão Ativo/Off).'
+  }
+];
+
+function loadTutorialState() {
+  try {
+    const raw = localStorage.getItem(TUTORIAL_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      tutorialState = {
+        enabled: !!p.enabled,
+        dismissedAll: !!p.dismissedAll,
+        seen: (p.seen && typeof p.seen === 'object') ? p.seen : {},
+        initialized: true
+      };
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function saveTutorialState() {
+  try {
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(tutorialState));
+  } catch {}
+}
+
+function initTutorialState() {
+  const hadSaved = loadTutorialState();
+  if (!hadSaved) {
+    // Auto-enable interactive tutorials ONLY for first-time browsers (0 saved sheets)
+    tutorialState = {
+      enabled: characters.length === 0,
+      dismissedAll: false,
+      seen: {},
+      initialized: true
+    };
+    saveTutorialState();
+  }
+}
+
+function maybeShowTutorial(id) {
+  if (!tutorialState.enabled || tutorialState.dismissedAll) return false;
+  if (tutorialState.seen[id]) return false;
+  const bd = document.getElementById('tutorialBackdrop');
+  const dm = document.getElementById('detailModalBackdrop');
+  if (bd?.classList?.contains('open') || dm?.classList?.contains('open')) return false;
+  const step = TUTORIAL_STEPS.find(s => s.id === id);
+  if (!step) return false;
+  tutorialState.seen[id] = true;
+  saveTutorialState();
+  showTutorialPopup(id, false);
+  return true;
+}
+
+function showTutorialPopup(id, fromHub = false) {
+  const step = TUTORIAL_STEPS.find(s => s.id === id);
+  const bd = document.getElementById('tutorialBackdrop');
+  const modal = document.getElementById('tutorialModal');
+  if (!step || !bd || !modal) return;
+  activeTutorialId = id;
+  modal.innerHTML = `
+    <div class="tutorial-head">
+      <div>
+        <span class="qc-badge gold">案内 • GUIA • ${esc(step.cat)}</span>
+        <h3>${esc(step.title)}</h3>
+      </div>
+      <button class="small" onclick="closeTutorialPopup()">✕</button>
+    </div>
+    <div class="tutorial-body">
+      <p style="margin:0 0 10px;">${esc(step.intro)}</p>
+      <ul class="tutorial-list">
+        ${step.bullets.map(b => `<li>${esc(b)}</li>`).join('')}
+      </ul>
+      ${step.where ? `<div class="tutorial-where"><b>Onde encontrar:</b> ${esc(step.where)}</div>` : ''}
+    </div>
+    <div class="tutorial-foot">
+      ${fromHub ? `<button class="small" onclick="openTutorialHub()">← Central de Guias</button>` : `<button class="small" onclick="openTutorialHub()">Central de Guias</button>`}
+      ${!fromHub ? `<button class="small danger" onclick="disableAllTutorials()">Desativar Tutoriais</button>` : ''}
+      <button class="small primary" onclick="closeTutorialPopup()">Entendi ✓</button>
+    </div>
+  `;
+  bd.classList.add('open');
+}
+
+function closeTutorialPopup() {
+  activeTutorialId = null;
+  document.getElementById('tutorialBackdrop')?.classList?.remove('open');
+}
+
+function disableAllTutorials() {
+  tutorialState.enabled = false;
+  tutorialState.dismissedAll = true;
+  saveTutorialState();
+  closeTutorialPopup();
+  showNoticeToast('Tutoriais desativados', 'Você pode reativar quando quiser no botão ❓ Guia no topo.', 'info');
+}
+
+function toggleTutorialEnabled() {
+  tutorialState.enabled = !tutorialState.enabled;
+  if (tutorialState.enabled) tutorialState.dismissedAll = false;
+  saveTutorialState();
+  openTutorialHub();
+}
+
+function resetTutorials() {
+  tutorialState.seen = {};
+  tutorialState.enabled = true;
+  tutorialState.dismissedAll = false;
+  saveTutorialState();
+  openTutorialHub();
+  showNoticeToast('Tutoriais reiniciados!', 'As dicas aparecerão novamente conforme você navegar.', 'success');
+}
+
+function openTutorialHub() {
+  const bd = document.getElementById('tutorialBackdrop');
+  const modal = document.getElementById('tutorialModal');
+  if (!bd || !modal) return;
+  const groups = ['Criação', 'Abas', 'Mecânicas'];
+  modal.innerHTML = `
+    <div class="tutorial-head">
+      <div>
+        <span class="qc-badge cyan">案内 • CENTRAL DE GUIAS</span>
+        <h3>Tutoriais Interativos (${TUTORIAL_STEPS.length})</h3>
+      </div>
+      <button class="small" onclick="closeTutorialPopup()">✕</button>
+    </div>
+    <div class="tutorial-body">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; padding-bottom:10px; border-bottom:1.5px dashed var(--border);">
+        <span class="small-text">Pop-ups automáticos: <b>${tutorialState.enabled ? 'ATIVADOS ✓' : 'DESATIVADOS'}</b></span>
+        <div class="btn-pair">
+          <button class="small ${tutorialState.enabled ? 'success' : 'primary'}" onclick="toggleTutorialEnabled()">${tutorialState.enabled ? 'Pausar Dicas' : 'Ativar Dicas'}</button>
+          <button class="small" onclick="resetTutorials()">↺ Reiniciar Vistos</button>
+        </div>
+      </div>
+      ${groups.map(g => {
+        const items = TUTORIAL_STEPS.filter(s => s.cat === g);
+        return `
+          <div style="margin-bottom:12px;">
+            <div class="detail-section-title">${esc(g)} (${items.length})</div>
+            <div class="tutorial-hub-grid">
+              ${items.map(s => `
+                <button class="small tutorial-hub-btn" onclick="showTutorialPopup('${s.id}', true)">
+                  <span>${tutorialState.seen[s.id] ? '✓' : '•'} ${esc(s.title)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+    <div class="tutorial-foot">
+      <button class="small primary" onclick="closeTutorialPopup()">Fechar</button>
+    </div>
+  `;
+  bd.classList.add('open');
+}
+
+function checkDynamicFeatureTutorials(c, calc) {
+  if (!tutorialState.enabled || tutorialState.dismissedAll || viewMode !== 'sheet') return;
+  const bd = document.getElementById('tutorialBackdrop');
+  if (bd?.classList?.contains('open')) return;
+  if (!['combate', 'habilidades', 'tecnica', 'shikigamis'].includes(activePage)) return;
+  const specAbs = new Set((c.specAbilities || []).filter(s => s && s.active !== false).map(s => s.name));
+  const techToggles = (c.technique?.skills || []).some(sk => sk && sk.mode === 'toggle');
+  if (((calc.ownedSpecs || [c.spec]).includes('Lutador') || specAbs.has('Empolgação')) && maybeShowTutorial('feat_empolgacao')) return;
+  if (calc.concentrarAura?.owned && maybeShowTutorial('feat_concentrar_aura')) return;
+  if (calc.aura?.owned && maybeShowTutorial('feat_aura_elemental')) return;
+  if ((specAbs.has('Golpe Especial') || (calc.specProgression?.preparoMax || 0) > 0) && maybeShowTutorial('feat_preparo_golpe')) return;
+  if ((calc.ownedSpecs || [c.spec]).includes('Controlador') && maybeShowTutorial('feat_controlador_bar')) return;
+  if ((calc.ownedSpecs || [c.spec]).includes('Suporte') && maybeShowTutorial('feat_suporte_bar')) return;
+  if ((c.origin === 'Corpo Amaldiçoado Mutante' || (typeof getLinkedNuclei === 'function' && getLinkedNuclei(c).length >= 2)) && maybeShowTutorial('feat_nucleos')) return;
+  if (calc.domain?.hasDomain && maybeShowTutorial('feat_dominio')) return;
+  if (techToggles && maybeShowTutorial('feat_tech_sustentadas')) return;
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
   try {
     if (window.__CATALOG_READY__) await window.__CATALOG_READY__;
     loadCharacters();
+    initTutorialState();
+    syncThemeButtons();
     renderApp({ preserveScroll: false });
+    if (characters.length === 0) maybeShowTutorial('home_welcome');
   } catch (err) {
     console.error('Erro ao inicializar ficha:', err);
     try {
       viewMode = 'home';
       renderHomeView();
       syncViewVisibility();
+      syncThemeButtons();
       showNoticeToast('Erro ao carregar ficha salva', 'Mostrando a tela inicial. Você ainda pode criar ou importar uma ficha JSON.', 'error');
     } catch {}
   }

@@ -1371,15 +1371,28 @@ def parse_invocation_block(raw_header, lines, source_tech):
         btag = (bm.group(2) or "").strip()
         bdesc = bm.group(3).strip()
         if mode == "actions":
-            dmg_m = re.search(r"(?:causa|curando-o em|recuperando|em)\s*(\d+d(?:4|6|8|10|12)(?:\s*\+\s*\d+)?)", bdesc, re.I)
+            dmg_m = re.search(r"(?:causa|recebendo|sofre(?:ndo)?|curando[^.\n]{0,55}?em|recuperando|em)\s*(\d+d(?:4|6|8|10|12)(?:\s*\+\s*\d+)?)", bdesc, re.I)
             hit_m = re.search(r"\+(\d+)\s+para\s+acertar", bdesc, re.I)
             rng_m = re.search(r"Alcance\s*(?:de\s*)?([\d,]+\s*metros?)", bdesc, re.I)
             dmg_raw = re.sub(r"\s+", "", dmg_m.group(1)) if dmg_m else ""
-            # Store base dice (without flat attr mod that computeShikigami adds automatically!)
-            base_dice = dmg_raw.split("+")[0] if dmg_raw and "cur" not in bname.lower() and "regen" not in bname.lower() and hit_m else dmg_raw
-            type_m = re.search(r"de dano\s+([a-zà-ú]+)", bdesc, re.I)
-            dtype = type_m.group(1).capitalize() if type_m else ("Cura" if "cur" in bname.lower() or "regen" in bname.lower() else "Impacto")
-            best_attr = "for" if attrs["for"] >= attrs["des"] else "des"
+            base_dice = dmg_raw.split("+")[0] if dmg_raw else ""
+            type_m = re.search(r"de dano\s+(?:de\s+)?([a-zà-ú]+)", bdesc, re.I)
+            is_heal = bool(re.search(r"cur[ae]|curando|recuperando|pontos de vida|energia reversa", f"{bname} {bdesc}", re.I)) and not re.search(r"de dano", bdesc, re.I)
+            dtype = "Cura" if is_heal else (type_m.group(1).capitalize() if type_m else "Impacto")
+            save_m = re.search(r"teste de resist[êe]ncia de\s+(Fortitude|Reflexos|Vontade|Ast[úu]cia)", bdesc, re.I)
+            save_attr = save_m.group(1).capitalize() if save_m else ""
+            if save_attr == "Astucia":
+                save_attr = "Astúcia"
+            is_area = bool(re.search(r"toda criatura|cada criatura|todas as criaturas|em [áa]rea|em linha|cone", bdesc, re.I))
+            best_attr = "car" if is_heal else ("for" if attrs["for"] >= attrs["des"] else "des")
+            if is_heal and base_dice:
+                scale_profile = "healArea" if is_area else "healSingle"
+            elif save_m and base_dice:
+                scale_profile = "trArea" if is_area else "trSingle"
+            elif hit_m and base_dice:
+                scale_profile = "atkArea" if is_area else "atkSingle"
+            else:
+                scale_profile = ""
             actions_list.append({
                 "name": bname,
                 "actionType": btag or "Complexa",
@@ -1388,6 +1401,8 @@ def parse_invocation_block(raw_header, lines, source_tech):
                 "dmgType": dtype,
                 "attr": best_attr,
                 "skill": "Luta" if hit_m else "",
+                "saveAttr": save_attr,
+                "scaleProfile": scale_profile,
                 "desc": bdesc,
                 "effects": [],
                 "active": True,
@@ -1938,6 +1953,15 @@ def parse_bullet_list(page_nums):
         items.append(re.sub(r"\s+", " ", " ".join(cur)).strip())
     return items
 
+SHIKI_ACTION_PROFILES = {
+    "Preparar Ataque": ("buffDmg", ""),
+    "Focar em Precisão": ("buffHit", ""),
+    "Levantar Guarda": ("buffCa", ""),
+    "Mordida": ("atkSingle", ""),
+    "Empurrar e Cortar": ("atkSingle", ""),
+    "Acompanhar Golpe": ("atkSingle", ""),
+    "Provocação": ("", "Vontade"),
+}
 shikigami_actions = []
 for raw in parse_bullet_list([215]):
     bm = re.match(r"^([^\.\[]+?)(?:\s*\[([^\]]+)\])?\.\s*(.+)$", raw)
@@ -1946,6 +1970,7 @@ for raw in parse_bullet_list([215]):
     bname, btag, bdesc = bm.group(1).strip(), (bm.group(2) or "Simples").strip(), bm.group(3).strip()
     dmg = parse_skill_dmg(bdesc)
     hit_m = re.search(r"rolagem de (Luta|Pontaria|Feitiçaria)", bdesc, re.I)
+    sp, sa = SHIKI_ACTION_PROFILES.get(bname, ("", ""))
     shikigami_actions.append({
         "name": bname,
         "actionType": btag,
@@ -1954,6 +1979,8 @@ for raw in parse_bullet_list([215]):
         "dmgType": "Cortante" if "cortante" in bdesc.lower() else ("Perfurante" if "perfurante" in bdesc.lower() else "Impacto"),
         "attr": "for",
         "skill": hit_m.group(1) if hit_m else "",
+        "saveAttr": sa,
+        "scaleProfile": sp,
         "desc": bdesc,
         "effects": [],
     })

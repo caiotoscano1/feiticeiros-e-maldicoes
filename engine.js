@@ -685,6 +685,9 @@ function createDefaultCharacter(overrides = {}) {
     name: overrides.name || 'Feiticeiro Jujutsu',
     player: overrides.player || '',
     campaign: overrides.campaign || '',
+    folderId: overrides.folderId || null,
+    roleTag: overrides.roleTag || '',
+    pinned: !!overrides.pinned,
     level: overrides.level || 1,
     xp: overrides.xp || 0,
     grade: overrides.grade || '4º Grau',
@@ -1636,11 +1639,43 @@ function computeTechSkillDamage(sk, c, calc) {
 
 // ---------------- SHIKIGAMI / INVOCATION AUTOMATION ENGINE ----------------
 const SHIKI_GRADES = {
-  '4º Grau': { idx: 1, pts: 10, maxAttr: 16, pvBase: 5, mult: 2, cost: 2 },
-  '3º Grau': { idx: 2, pts: 15, maxAttr: 20, pvBase: 10, mult: 3, cost: 4 },
-  '2º Grau': { idx: 3, pts: 20, maxAttr: 24, pvBase: 15, mult: 4, cost: 6 },
-  '1º Grau': { idx: 4, pts: 30, maxAttr: 26, pvBase: 20, mult: 5, cost: 8 },
-  'Grau Especial': { idx: 5, pts: 40, maxAttr: 30, pvBase: 30, mult: 6, cost: 12 }
+  '4º Grau': { idx: 1, pts: 10, maxAttr: 16, pvBase: 5, mult: 2, cost: 2, baseSlots: 2, maxExtraSlots: 1, maxActionCost: 2, minCtrlLv: 1 },
+  '3º Grau': { idx: 2, pts: 15, maxAttr: 20, pvBase: 10, mult: 3, cost: 4, baseSlots: 2, maxExtraSlots: 2, maxActionCost: 4, minCtrlLv: 5 },
+  '2º Grau': { idx: 3, pts: 20, maxAttr: 24, pvBase: 15, mult: 4, cost: 6, baseSlots: 3, maxExtraSlots: 3, maxActionCost: 6, minCtrlLv: 9 },
+  '1º Grau': { idx: 4, pts: 30, maxAttr: 26, pvBase: 20, mult: 5, cost: 8, baseSlots: 3, maxExtraSlots: 4, maxActionCost: 8, minCtrlLv: 13 },
+  'Grau Especial': { idx: 5, pts: 40, maxAttr: 30, pvBase: 30, mult: 6, cost: 12, baseSlots: 4, maxExtraSlots: 5, maxActionCost: 10, minCtrlLv: 17 }
+};
+
+// Livro Básico pp. 284–288 reference tables indexed by g.idx - 1 (0..4)
+const SHIKI_ACTION_TABLES = {
+  atkSingle: ['2d8', '2d12', '3d10', '4d10', '4d12'],
+  atkArea: ['1d10', '2d8', '2d12', '3d12', '4d10'],
+  trSingle: ['2d6', '2d10', '3d8', '3d12', '4d10'],
+  trArea: ['1d8', '2d6', '2d10', '3d10', '4d8'],
+  healSingle: ['2d6', '3d6', '3d10', '4d10', '5d10'],
+  healArea: ['1d8', '2d8', '2d12', '3d10', '4d8'],
+  tempSingle: ['2d8', '3d8', '3d12', '4d12', '5d12'],
+  tempArea: ['1d10', '2d10', '2d12', '3d12', '4d10'],
+  buffCa: [2, 4, 7, 10, 14],
+  buffRd: [2, 4, 7, 10, 14],
+  buffHit: [2, 4, 6, 8, 12],
+  buffDmg: ['1d6', '1d10', '2d6', '2d8', '2d12']
+};
+
+const SHIKI_SCALE_LABELS = {
+  '': 'Fixo (sem escala)',
+  atkSingle: 'Ataque (Alvo Único)',
+  atkArea: 'Ataque (Área/Múlt.)',
+  trSingle: 'TR (Alvo Único)',
+  trArea: 'TR (Área/Múlt.)',
+  healSingle: 'Cura (Alvo Único)',
+  healArea: 'Cura (Área/Múlt.)',
+  tempSingle: 'PV Temp (Alvo Único)',
+  tempArea: 'PV Temp (Área/Múlt.)',
+  buffCa: 'Buff CA (+2..+14)',
+  buffRd: 'Buff RD (+2..+14)',
+  buffHit: 'Buff Acerto (+2..+12)',
+  buffDmg: 'Buff Dano (+1d6..+2d12)'
 };
 
 function resolveItemEffects(kind, item, charSpec, shikiGrade = null) {
@@ -1683,11 +1718,15 @@ function resolveItemEffects(kind, item, charSpec, shikiGrade = null) {
     return parsePortugueseModifiers(item.desc || '');
   } else if (kind === 'shikiFeature') {
     const def = (window.CATALOG?.shikigamiFeatures || []).find(x => x.name === item.name);
+    const gIdx = shikiGrade ? Math.max(0, Math.min(4, (SHIKI_GRADES[shikiGrade]?.idx || 1) - 1)) : 0;
     if (def?.gradeScale && shikiGrade) {
-      const gIdx = Math.max(0, Math.min(4, (SHIKI_GRADES[shikiGrade]?.idx || 1) - 1));
       const val = def.gradeScale.values[gIdx];
-      if (def.gradeScale.type === 'critDice') return [];
+      if (def.gradeScale.type === 'critDice') return [{ type: 'critDice', value: val }];
       return [{ type: def.gradeScale.type, target: def.gradeScale.target, value: val }];
+    }
+    if (normalizePt(item.name || '') === 'perturbador' && shikiGrade) {
+      const val = [2, 4, 6, 8, 10][gIdx];
+      return [{ type: 'shikiAura', target: `Perturbador (3m): -${val} perícias inim.`, value: val }];
     }
     return parsePortugueseModifiers(item.desc || '');
   } else if (kind === 'shikiAction') {
@@ -1867,6 +1906,8 @@ function formatEffectBadge(eff) {
     case 'armaNatural': return `Arma Natural (1d6→2d6)`;
     case 'carapacaLv10Immunity': return `Nív. 10: Imunidade física`;
     case 'indulgenteFeiticaria': return `RD 6/10/12 vs técnicas`;
+    case 'critDice': return `+${eff.value || 1}d no crítico`;
+    case 'shikiAura': return eff.target || `Aura ${eff.value || ''}`;
     default: return '';
   }
 }
@@ -1874,6 +1915,7 @@ function formatEffectBadge(eff) {
 function computeShikigami(sh, charCalc) {
   const grade = sh.grade || '4º Grau';
   const g = SHIKI_GRADES[grade] || SHIKI_GRADES['4º Grau'];
+  const gIdx = Math.max(0, Math.min(4, (g.idx || 1) - 1));
   const halfLevel = charCalc?.halfLevel || 0;
   const maestria = charCalc?.maestria || 2;
 
@@ -1883,18 +1925,27 @@ function computeShikigami(sh, charCalc) {
     attrs[a.key] = { key: a.key, short: a.short, name: a.name, base, autoBonus: 0, total: base, mod: calcMod(base), sources: [`Base: ${base}`] };
   });
 
-  const derived = { pvMax: 0, ca: 0, mov: 0, rd: 0, atencao: 0, iniciativa: 0 };
+  const derived = { pvMax: 0, ca: 0, mov: 0, rd: 0, atencao: 0, iniciativa: 0, trAll: 0 };
   const combat = {
     hit: parseInt(sh.customBonusHit || 0, 10),
     dmg: parseInt(sh.customBonusDmg || 0, 10),
     dice: parseInt(sh.customBonusDice || 0, 10),
     dieSteps: 0,
     critBonus: 0,
+    critDice: 0,
+    cdBonus: 0,
     extraDiceTerms: [],
     sources: []
   };
   const skillAuto = {};
   let allSkillsMod = 0;
+  let hasAlado = false;
+  let hasCurandeira = false;
+  let hasPerito = false;
+  let hasImparavel = false;
+  let size = 'Médio';
+  let altCaAttr = null;
+  const auras = [];
 
   function applyShEffect(ef, src) {
     if (!ef || !ef.type) return;
@@ -1925,6 +1976,9 @@ function computeShikigami(sh, charCalc) {
       combat.sources.push(`${src}: ${fmtSign(ef.value)} acerto`);
     } else if (ef.type === 'critBonus') {
       combat.critBonus += Number(ef.value) || 0;
+    } else if (ef.type === 'critDice') {
+      combat.critDice += Number(ef.value) || 0;
+      combat.sources.push(`${src}: +${ef.value || 1}d no crítico`);
     } else if (ef.type === 'skillBonus' && ef.target) {
       skillAuto[ef.target] = (skillAuto[ef.target] || 0) + (Number(ef.value) || 0);
     } else if (ef.type === 'allSkills') {
@@ -1932,25 +1986,40 @@ function computeShikigami(sh, charCalc) {
     }
   }
 
-  (sh.featuresList || []).forEach(f => {
-    if (f.active === false) return;
+  const activeFeats = (sh.featuresList || []).filter(f => f && f.active !== false);
+  const activeActs = (sh.actionsList || []).filter(a => a && a.active !== false);
+
+  const attrNameMap = { forca: 'for', destreza: 'des', constituicao: 'con', inteligencia: 'int', sabedoria: 'sab', carisma: 'car' };
+  activeFeats.forEach(f => {
+    const fn = normalizePt(f.name || '');
+    if (fn === 'alado') hasAlado = true;
+    else if (fn === 'curandeira') hasCurandeira = true;
+    else if (fn === 'perito') hasPerito = true;
+    else if (fn === 'imparavel' || fn === 'imparável') hasImparavel = true;
+    else if (fn === 'grande') size = 'Grande';
+    else if (fn === 'pequeno') size = 'Pequeno';
+    else if (fn === 'atento') auras.push(`Atento (3m): +${[2, 4, 6, 8, 10][gIdx]} Atenção`);
+    else if (fn === 'defensor') auras.push(`Defensor (3m): +${[2, 4, 6, 8, 12][gIdx]} CA`);
+    else if (fn === 'perturbador') auras.push(`Perturbador (3m): -${[2, 4, 6, 8, 10][gIdx]} perícias`);
+    const da = fn.match(/defesa alternativa\s*\(([^)]+)\)/);
+    if (da && attrNameMap[da[1].trim()]) altCaAttr = attrNameMap[da[1].trim()];
     const effs = resolveItemEffects('shikiFeature', f, '', grade);
     effs.forEach(ef => applyShEffect(ef, f.name));
   });
-  (sh.actionsList || []).forEach(act => {
-    if (act.active === false) return;
+  activeActs.forEach(act => {
     const effs = resolveItemEffects('shikiAction', act, '', grade);
     effs.forEach(ef => applyShEffect(ef, act.name));
   });
 
-  // Apply Controlador global/passive invocation modifiers (v2.5)
+  // Apply Controlador global/passive invocation modifiers (v2.5–v2.7)
   const sm = charCalc?.shikiMods;
   const cLv = charCalc?.level || 1;
+  const ctrlLv = sm?.ctrlLv || 0;
   if (sm) {
     if (sm.pvBonus) derived.pvMax += sm.pvBonus;
     if (sm.movBonus) derived.mov += sm.movBonus;
     if (sm.critBonus) { combat.critBonus += sm.critBonus; combat.sources.push(`Crítico Aprimorado: -${sm.critBonus}`); }
-    if (sm.critDice) { combat.critDice = (combat.critDice || 0) + sm.critDice; combat.sources.push(`Crítico Brutal: +${sm.critDice}d`); }
+    if (sm.critDice) { combat.critDice += sm.critDice; combat.sources.push(`Crítico Brutal: +${sm.critDice}d`); }
     if (sh.melhoriaActive !== false && Array.isArray(sm.melhorias)) {
       sm.melhorias.forEach(mName => {
         if (mName === 'Agressividade') {
@@ -1971,20 +2040,22 @@ function computeShikigami(sh, charCalc) {
         } else if (mName === 'Precisão') {
           const hitAdd = 2 + (cLv >= 8 ? 1 : 0) + (cLv >= 18 ? 2 : 0);
           combat.hit += hitAdd;
+          combat.cdBonus += hitAdd;
           combat.sources.push(`Precisão: +${hitAdd} acerto/CD`);
         }
       });
     }
     if (sm.concentrarPoder && sh.concentrarActive !== false) {
-      const cp = cLv >= 18 ? { d: 2, f: 10, pv: 50, ca: 6 }
-        : cLv >= 12 ? { d: 2, f: 6, pv: 30, ca: 4 }
-        : cLv >= 6 ? { d: 1, f: 4, pv: 15, ca: 2 }
-        : { d: 1, f: 0, pv: 10, ca: 2 };
+      const cp = cLv >= 18 ? { d: 2, f: 10, pv: 50, ca: 6, tr: 6 }
+        : cLv >= 12 ? { d: 2, f: 6, pv: 30, ca: 4, tr: 4 }
+        : cLv >= 6 ? { d: 1, f: 4, pv: 15, ca: 2, tr: 2 }
+        : { d: 1, f: 0, pv: 10, ca: 2, tr: 0 };
       combat.dice += cp.d;
       if (cp.f) combat.dmg += cp.f;
       derived.pvMax += cp.pv;
       derived.ca += cp.ca;
-      combat.sources.push(`Concentrar Poder: +${cp.d}d${cp.f ? '+' + cp.f : ''}, +${cp.pv} PV, +${cp.ca} CA`);
+      derived.trAll += cp.tr;
+      combat.sources.push(`Concentrar Poder: +${cp.d}d${cp.f ? '+' + cp.f : ''}, +${cp.pv} PV, +${cp.ca} CA${cp.tr ? `, +${cp.tr} TRs` : ''}`);
     }
   }
 
@@ -2000,67 +2071,131 @@ function computeShikigami(sh, charCalc) {
     derived.ca += maestria * 2;
     derived.mov += 4.5;
     fantocheCost = 10;
-    combat.sources.push(`Fantoche Supremo: +${maestria*5} PV, +${maestria*2} CA, +4,5m (+10 PE)`);
+    combat.sources.push(`Fantoche Supremo: +${maestria * 5} PV, +${maestria * 2} CA, +4,5m (+10 PE)`);
   }
   const econCostRed = sh.isEconomica ? 2 : 0;
   const rawPV = g.pvBase + attrs.con.total * g.mult;
   const pvMax = Math.max(5, Math.round(rawPV / 5) * 5) + parseInt(sh.pvBonus || 0, 10) + derived.pvMax;
-  const caAttr = sh.caAttr || 'des';
+  const caAttr = (sh.caAttr && sh.caAttr !== 'des') ? sh.caAttr : (altCaAttr || sh.caAttr || 'des');
   const ca = 10 + Math.floor(attrs[caAttr].total / 2) + g.idx + parseInt(sh.caBonus || 0, 10) + derived.ca;
   const movAttr = sh.movAttr || 'des';
   const mov = Math.max(0, 6 + 1.5 * attrs[movAttr].mod + parseFloat(sh.movBonus || 0) + derived.mov);
+  const movMode = hasAlado ? 'Voo' : (hasImparavel ? 'Imparável' : 'Terrestre');
   const rd = parseInt(sh.rdBonus || 0, 10) + derived.rd;
-  const cost = Math.max(0, g.cost + parseInt(sh.extraCost || 0, 10) + fantocheCost - econCostRed);
-  const spentPts = ATTRS.reduce((acc, a) => acc + (attrs[a.key].base - 8), 0);
 
+  // Slots & Automatic Extra Action/Feature PE Cost (LB pp. 278–279)
+  const baseSlots = g.baseSlots || 2;
+  const maxExtraSlots = (g.maxExtraSlots || 1) + (sm?.visionario ? Math.floor(maestria / 2) : 0) + (ctrlLv >= 20 ? 3 : 0);
+  const slotCosts = [
+    ...activeActs.map(act => /complexa/i.test(act.actionType || 'Complexa') ? 2 : 1),
+    ...activeFeats.map(() => 1)
+  ].sort((a, b) => b - a);
+  const usedSlots = slotCosts.length;
+  const autoExtraCost = slotCosts.slice(baseSlots).reduce((acc, v) => acc + v, 0);
+  const effExtraCost = sh.autoSlotCost === true ? autoExtraCost : (parseInt(sh.extraCost || 0, 10) || 0);
+  const cost = Math.max(0, g.cost + effExtraCost + fantocheCost - econCostRed);
+
+  // Attribute points (LB p. 276: starts at 8, reducing to 6 grants bonus pts)
+  const spentPts = ATTRS.reduce((acc, a) => acc + (attrs[a.key].base - 8), 0);
+  const remainingPts = g.pts - spentPts;
+
+  // Skill mastery budget (LB p. 278)
   const ownedSkills = Array.isArray(sh.skills) ? sh.skills : [];
   const specSkills = Array.isArray(sh.especialistaSkills) ? sh.especialistaSkills : [];
+  const skillBudget = 2 + Math.max(0, Math.max(attrs.int.mod, attrs.sab.mod)) + (g.idx - 1) + (hasPerito ? 2 : 0);
   const skills = {};
+  const trSet = new Set(['Fortitude', 'Reflexos', 'Vontade', 'Astúcia']);
   SKILLS_DEF.forEach(s => {
     const isSpec = specSkills.includes(s.name) && !s.noEspec;
     const trained = ownedSkills.includes(s.name) || isSpec;
-    const total = attrs[s.attr].mod + halfLevel + (trained ? maestria : 0) + (isSpec ? Math.floor(maestria / 2) : 0) + (skillAuto[s.name] || 0) + allSkillsMod;
+    const trAdd = trSet.has(s.name) ? derived.trAll : 0;
+    const total = attrs[s.attr].mod + halfLevel + (trained ? maestria : 0) + (isSpec ? Math.floor(maestria / 2) : 0) + (skillAuto[s.name] || 0) + allSkillsMod + trAdd;
     skills[s.name] = { name: s.name, attr: s.attr, trained, especialista: isSpec, total };
   });
+  const trainedCount = Object.values(skills).filter(s => s.trained).length;
 
-  const actionsComputed = (sh.actionsList || []).map(act => {
-    const aKey = act.attr || (attrs.for.total >= attrs.des.total ? 'for' : 'des');
+  const autoScale = sh.autoScaleActions !== false;
+  const actionsComputed = (sh.actionsList || []).map((act, actIdx) => {
+    const isHeal = /cura|regen/i.test(act.dmgType || '') || (/\b(cur[ae]|curando|recupera|energia reversa)\b/i.test(`${act.name || ''} ${act.desc || ''}`) && !/de dano/i.test(act.desc || ''));
+    const aKey = act.attr || (isHeal ? 'car' : (attrs.for.total >= attrs.des.total ? 'for' : 'des'));
     const aMod = attrs[aKey]?.mod || 0;
-    const skName = act.skill || 'Luta';
-    const hitBase = skills[skName] ? skills[skName].total : (aMod + halfLevel + maestria);
-    const hitBonus = hitBase + combat.hit + parseInt(act.customBonusHit || 0, 10);
-    const baseDmg = String(act.dmg || '').trim();
-    const isHeal = /cura|regen/i.test(act.dmgType || '') || /cur|regen/i.test(act.name || '');
-    const flatAdd = isHeal ? parseInt(act.customBonusDmg || 0, 10) : (aMod + combat.dmg + parseInt(act.customBonusDmg || 0, 10));
+    const isComplex = /complexa/i.test(act.actionType || 'Complexa');
+    const isEspecialDouble = g.idx === 5 && isComplex && (isHeal || /atk|tr|temp/i.test(act.scaleProfile || '') || !!act.dmg);
+    const modForAction = isEspecialDouble ? aMod * 2 : aMod;
+
+    // Auto-scale base dice/buff from LB pp. 284–288 tables when scaleProfile is set
+    const sp = act.scaleProfile || '';
+    const tableVal = (autoScale && sp && SHIKI_ACTION_TABLES[sp]) ? SHIKI_ACTION_TABLES[sp][gIdx] : null;
+    const isBuffNum = typeof tableVal === 'number';
+    const baseDmg = isBuffNum ? '' : (tableVal ? String(tableVal) : String(act.dmg || '').trim());
+    const scaledBuffLabel = isBuffNum
+      ? (sp === 'buffCa' ? `+${tableVal} CA` : sp === 'buffRd' ? `+${tableVal} RD` : sp === 'buffHit' ? `+${tableVal} Acerto` : '')
+      : '';
+
+    // Ação com Custo (LB p. 285): dmg (+1d up to g.idx, then +5), hit (+2/PE), cd (+2/PE)
+    const rawActCost = clamp(parseInt(act.cost || 0, 10) || 0, 0, g.maxActionCost || 10);
+    const costMode = act.costMode || 'dmg';
+    const costExtraDice = (rawActCost > 0 && costMode === 'dmg') ? Math.min(rawActCost, g.idx) : 0;
+    const costFlatDmg = (rawActCost > 0 && costMode === 'dmg') ? Math.max(0, rawActCost - g.idx) * 5 : 0;
+    const costHitBonus = (rawActCost > 0 && costMode === 'hit') ? rawActCost * 2 : 0;
+    const costCdBonus = (rawActCost > 0 && costMode === 'cd') ? rawActCost * 2 : 0;
+
+    // Curandeira (+1 por dado de cura)
+    let curandeiraAdd = 0;
+    if (hasCurandeira && isHeal && baseDmg) {
+      const dm = baseDmg.match(/(\d+)d\d+/i);
+      const baseCnt = dm ? parseInt(dm[1], 10) : 0;
+      curandeiraAdd = baseCnt + (isHeal ? 0 : combat.dice) + costExtraDice;
+    }
+
+    const skName = act.skill || '';
+    const hitBase = skName && skills[skName] ? skills[skName].total : (aMod + halfLevel + maestria);
+    const hitBonus = hitBase + combat.hit + costHitBonus + parseInt(act.customBonusHit || 0, 10);
+    const isBuffDice = sp === 'buffDmg';
+    const flatAdd = isBuffDice
+      ? parseInt(act.customBonusDmg || 0, 10)
+      : (isHeal
+          ? (modForAction + curandeiraAdd + parseInt(act.customBonusDmg || 0, 10))
+          : (modForAction + combat.dmg + costFlatDmg + parseInt(act.customBonusDmg || 0, 10)));
     const autoRes = baseDmg
       ? applyDiceModifiers(baseDmg, {
-          extraDice: (isHeal ? 0 : combat.dice) + parseInt(act.customBonusDice || 0, 10),
-          dieSteps: isHeal ? 0 : combat.dieSteps,
-          flatBonus: (isHeal && baseDmg.includes('+')) ? 0 : flatAdd,
-          extraTerms: isHeal ? [] : combat.extraDiceTerms
+          extraDice: (isHeal || isBuffDice ? 0 : combat.dice) + costExtraDice + parseInt(act.customBonusDice || 0, 10),
+          dieSteps: isHeal || isBuffDice ? 0 : combat.dieSteps,
+          flatBonus: flatAdd,
+          extraTerms: isHeal || isBuffDice ? [] : combat.extraDiceTerms
         })
       : { primary: '', display: '' };
     const manual = String(act.manualDmgOverride || '').trim();
-    const actIdx = (sh.actionsList || []).indexOf(act);
-    const baseActCost = parseInt(act.cost || 0, 10) || 0;
-    const effActCost = (sh.otimizadaActionIdx !== undefined && sh.otimizadaActionIdx !== null && Number(sh.otimizadaActionIdx) === actIdx && baseActCost > 0)
-      ? Math.max(0, baseActCost - Math.floor(maestria / 2))
-      : baseActCost;
+    const effActCost = (sh.otimizadaActionIdx !== undefined && sh.otimizadaActionIdx !== null && Number(sh.otimizadaActionIdx) === actIdx && rawActCost > 0)
+      ? Math.max(1, rawActCost - Math.floor(maestria / 2))
+      : rawActCost;
+    const saveAttr = act.saveAttr || '';
+    const cd = saveAttr ? (10 + Math.max(1, halfLevel) + aMod + g.idx + (combat.cdBonus || 0) + costCdBonus) : null;
     return {
       hitBonus,
       dmgFormula: manual || autoRes.primary,
       autoDmgFormula: autoRes.display,
+      scaledBuffLabel,
+      isScaled: !!(autoScale && tableVal),
       isManual: manual.length > 0,
+      isHeal,
+      saveAttr,
+      cd,
       crit: clamp((parseInt(act.crit || 20, 10)) - combat.critBonus, 1, 20),
       critDice: combat.critDice || 0,
+      baseCost: rawActCost,
       effectiveCost: effActCost,
       attrKey: aKey
     };
   });
 
   return {
-    grade, attrs, pvMax, ca, caAttr, mov, movAttr, rd, cost,
-    spentPts, ptsBudget: g.pts, maxAttrRef: g.maxAttr,
+    grade, gIdx, attrs, pvMax, ca, caAttr, mov, movAttr, movMode, size, rd,
+    cost, baseCost: g.cost, autoExtraCost,
+    spentPts, ptsBudget: g.pts, remainingPts, maxAttrRef: g.maxAttr,
+    skillBudget, trainedCount,
+    baseSlots, maxExtraSlots, usedSlots,
+    auras, hasCurandeira, hasAlado,
     combat, skills, actionsComputed
   };
 }
@@ -2257,7 +2392,7 @@ function computeSheet(c, sharedNucleusBonuses = null) {
   let hasPunhosDestruidores = false;
   let hasCombateAmaldicoado = false;
   const autoAllyGrants = [];
-  const shikiMods = { pvBonus: 0, movBonus: 0, critBonus: 0, critDice: 0, melhorias: [], concentrarPoder: false };
+  const shikiMods = { pvBonus: 0, movBonus: 0, critBonus: 0, critDice: 0, melhorias: [], concentrarPoder: false, visionario: false, ctrlLv: 0 };
   const immunities = [];
   let seisOlhosCostRed = 0;
   let toqueTier = 0;
@@ -3113,6 +3248,7 @@ function computeSheet(c, sharedNucleusBonuses = null) {
       if (mName && !shikiMods.melhorias.includes(mName)) shikiMods.melhorias.push(mName);
     }
     if (sa.name === 'Concentrar Poder') shikiMods.concentrarPoder = true;
+    if (sa.name === 'Visionário') shikiMods.visionario = true;
     const spCtx = sa.spec || c.spec;
     const effs = resolveItemEffects('specAbility', sa, spCtx);
     effs.forEach(ef => applyEffect(ef.type === 'grantAlly' ? { ...ef, _sourceKey: sa.allyKey || `spec:${si}:${sa.name}` } : ef, `Habilidade (${sa.name})`, spCtx));
@@ -3630,10 +3766,20 @@ function computeSheet(c, sharedNucleusBonuses = null) {
     derivedSources.ca.push(`Amplificação do Infinito: +${infV}`);
     derivedSources.rd.push(`Amplificação do Infinito: +${infV}`);
   }
-  // v2.6 Controlador Apogeu (Controle Sintonizado)
+  shikiMods.ctrlLv = ctrlLv;
+  const activeShikisInField = (c.shikigamis || []).filter(s => s && s.inField).length;
+  const effectiveCtrlLv = ctrlLv > 0 ? (ctrlLv + Math.floor(Math.max(0, level - ctrlLv) / 2)) : 0;
+  const maxAllowedGrade = effectiveCtrlLv >= 17 ? 'Grau Especial'
+    : effectiveCtrlLv >= 13 ? '1º Grau'
+    : effectiveCtrlLv >= 9 ? '2º Grau'
+    : effectiveCtrlLv >= 5 ? '3º Grau'
+    : '4º Grau';
+  const ctrlMaxActive = ctrlLv > 0 ? (2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0)) : (1 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0));
+
+  // v2.6/v2.7 Controlador Apogeu (Controle Sintonizado)
   if (ctrlLv >= 10 && oc.controladorApogeu === 'Controle Sintonizado') {
-    const maxAct = 2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0);
-    const actSh = clamp(parseInt(crObj.activeShikis || 0, 10) || 0, 0, maxAct);
+    const rawActSh = activeShikisInField > 0 ? activeShikisInField : (parseInt(crObj.activeShikis || 0, 10) || 0);
+    const actSh = clamp(rawActSh, 0, ctrlMaxActive);
     if (actSh > 0) {
       applyEffect({ type: 'allHitBonus', value: actSh }, `Controle Sintonizado (${actSh} inv.)`);
       applyEffect({ type: 'allDmgBonus', value: actSh }, `Controle Sintonizado (${actSh} inv.)`);
@@ -4149,6 +4295,10 @@ function computeSheet(c, sharedNucleusBonuses = null) {
       dmg: level >= 18 ? '2d6' : level >= 12 ? '1d10' : level >= 6 ? '1d8' : '1d6'
     } : null,
     invocPeMax: ctrlLv >= 4 ? maestria : 0,
+    effectiveCtrlLv,
+    maxAllowedGrade,
+    activeShikisInField,
+    ctrlMaxActive,
     ctrlApogeu: ctrlLv >= 10 ? (oc.controladorApogeu || '') : '',
     ctrlCmdBonus: (ctrlLv >= 10 && oc.controladorApogeu === 'Controle Disperso') ? 1 : 0,
     supUsesMax: supLv >= 1 ? (supLv >= 20 ? 2 : 1) * Math.max(1, Math.max(attrs.car.mod, attrs.sab.mod)) : 0,
