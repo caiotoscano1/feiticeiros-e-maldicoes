@@ -43,12 +43,12 @@ html = f"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feiticeiros & Maldições v2.7 — Ficha Automática</title>
+  <title>Feiticeiros & Maldições v2.8 — Ficha Automática</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+JP:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e11d48' stroke='%23ffffff' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='14' fill='%23fff'%3E%E5%91%AA%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v2.7: invocações com subida de grau automática, organizador de fichas com pastas e subpastas, tutoriais interativos para iniciantes, Barra de Combate Rápida, Concentrar Aura, Núcleos compartilhados e 285 habilidades de técnica automatizadas." />
+  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v2.8: progressão automática por nível, Manipulação de Fantoches, Integridade da Alma completa, importação rápida de técnicas, Núcleos com invocações compartilhadas, Assistente de Evolução com pendências, múltiplas técnicas base, catálogo multi-adição e cálculos precisos de ataque e dano." />
   <script>try{{document.documentElement.dataset.theme=localStorage.getItem('fem_v2_theme')==='light'?'light':'dark';}}catch(e){{document.documentElement.dataset.theme='dark';}}</script>
   <style>
 {css}
@@ -60,7 +60,7 @@ html = f"""<!DOCTYPE html>
       <div class="brand" style="cursor:pointer" onclick="goHome()" title="Voltar para a tela inicial">
         <span class="brand-mark">呪 F&amp;M</span>
         <span>Feiticeiros &amp; Maldições</span>
-        <span class="brand-sub">v2.7</span>
+        <span class="brand-sub">v2.8</span>
       </div>
       <div class="topbar-utils">
         <button class="small" onclick="openFoldersOrganizer()" title="Organizar fichas em pastas e subpastas">📁 Pastas</button>
@@ -164,9 +164,9 @@ assert html_bytes < 1_000_000, f"Bundle exceeded 1 MB limit: {html_bytes} bytes"
 ARTIFACT.write_text(html, encoding="utf-8")
 
 META.write_text(json.dumps({
-    "summary": "Versão v2.7 (Shōnen Mangá, Modo Escuro & Claro, catálogo comprimido offline gzip+base64): Invocações 100% automáticas (subida de grau escalando atributos com mín. 6, tabelas de dados das ações, CD automática, 2×Mod no Grau Especial, Curandeira, Destruidor, Concentrar Poder TRs, custo automático de slots, invocar/dissipar/½ PV), Página Organizadora de Fichas com pastas e subpastas ilimitadas (cores, etiquetas Jogador/NPC/Vilão/Aliado/Maldição, fixar, busca, arrastar e soltar, exportar/importar backup com hierarquia), Barra de Ações da Ficha sempre visível (sem menu escondido) e sistema de 25 pop-ups de tutorial interativo (auto-ativado em navegadores sem fichas).",
+    "summary": "Versão v2.8 (Shōnen Mangá, Modo Escuro & Claro, catálogo comprimido offline gzip+base64): detecção automática de buffs progressivos por nível (levelSteps), técnica Manipulação de Fantoches e origem Fantoche Definitivo completas, Integridade da Alma completa (penalidades progressivas -2/-4/-6/-10, dano temporário, modal TR/RD Alma, descanso longo 100%, Purificação da Alma), importação rápida de técnicas do livro no Wizard, Corpos Amaldiçoados Mutantes com modal + Novo Núcleo e invocações compartilhadas bidirecionalmente, Assistente de Evolução sequencial com botões +/- e pendências, múltiplas técnicas base (+ Nova Técnica Base), fluxo multi-adição no catálogo e cálculos revisados de ataque, grau de ferramenta, dano e crítico.",
     "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "userFacing": True
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-print(f"Built v2.7 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | catalog raw={len(catalog_json.encode('utf-8'))} -> gz64={len(catalog_gz_b64)}")
+print(f"Built v2.8 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | catalog raw={len(catalog_json.encode('utf-8'))} -> gz64={len(catalog_gz_b64)}")

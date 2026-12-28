@@ -3167,7 +3167,8 @@
         "effects": [
           {
             "type": "dmgDieStep",
-            "value": 1
+            "value": 1,
+            "requireWeaponMaestria": true
           }
         ],
         "mode": "passive"
@@ -4554,7 +4555,13 @@
       {
         "name": "Purificação da Alma",
         "prereq": "Nível 16",
-        "desc": "Suas capacidades se tornaram tão grandes que você inconscientemente se tornou ciente do traçado de uma alma, assim podendo curar diretamente as almas das pessoas. Uma quantidade de vezes igual ao seu modificador de carisma você pode restaurar a integridade de alguém em 50%. E, além disso, você domina ainda mais as técnicas de cura: o seu modificador de maestria é adicionado ao número de usos da sua cura. Pré-Requisito: Nível 16."
+        "desc": "Suas capacidades se tornaram tão grandes que você inconscientemente se tornou ciente do traçado de uma alma, assim podendo curar diretamente as almas das pessoas. Uma quantidade de vezes igual ao seu modificador de carisma você pode restaurar a integridade de alguém em 50%. E, além disso, você domina ainda mais as técnicas de cura: o seu modificador de maestria é adicionado ao número de usos da sua cura. Pré-Requisito: Nível 16.",
+        "effects": [
+          {
+            "type": "purificacaoAlma"
+          }
+        ],
+        "mode": "passive"
       }
     ],
     "Restringido": [
@@ -8179,7 +8186,15 @@
           "costOverride": null,
           "prereq": "",
           "desc": "Você transforma o seu braço em uma forma ofensiva, com várias lâminas surgindo nele. Seus ataques desarmados passam a causar 1d6 de dano cortante.",
-          "effects": []
+          "effects": [
+            {
+              "type": "unarmedOverride",
+              "dmg": "1d6",
+              "dmgType": "Cortante"
+            }
+          ],
+          "mode": "toggle",
+          "defaultInactive": true
         },
         {
           "name": "Escudo Definitivo",
@@ -8201,7 +8216,10 @@
             }
           ],
           "mode": "toggle",
-          "defaultInactive": true
+          "defaultInactive": true,
+          "sustainCost": 1,
+          "reactionDmg": "2d6",
+          "reactionDmgType": "Perfurante"
         },
         {
           "name": "Giro Definitivo",
@@ -8215,7 +8233,8 @@
           "costOverride": null,
           "prereq": "",
           "desc": "Enquanto seu braço está em forma de ataque, você o rotacional rapidamente, transformando-o em uma espécie de broca. Para usar esta habilidade, você precisa estar com Modo de Lâmina ativa. Ao usá-la, você avança contra uma criatura dentro de 12 metros, a qual realiza um teste de resistência de Reflexos, recebendo 3d8 de dano perfurante, ou metade em um sucesso.",
-          "effects": []
+          "effects": [],
+          "requiresSkill": "Modo de Lâmina"
         },
         {
           "name": "Impulso",
@@ -8271,7 +8290,14 @@
           "costOverride": null,
           "prereq": "",
           "desc": "Você modifica a sua cabeça, projetando um canhão a partir de sua mandíbula. Enquanto neste modo, você pode realizar ataques com o canhão imbuído, considerando como se fosse um Canhão de Mão, com 2 níveis de dano acima. Você pode usar tanto Pontaria quanto Feitiçaria para disparos com ele.",
-          "effects": []
+          "effects": [
+            {
+              "type": "albatrozMode"
+            }
+          ],
+          "mode": "toggle",
+          "defaultInactive": true,
+          "sustainCost": 2
         },
         {
           "name": "Canhão Definitivo",
@@ -8285,7 +8311,8 @@
           "costOverride": null,
           "prereq": "",
           "desc": "Você concentra quantidades enormes de energia em seu canhão, realizando um disparo potente. Para usar esta habilidade, você precisa estar com Modo: Albatroz ativado. A criatura alvo realiza um teste de resistência de Reflexos, recebendo 13d10 de dano de força, ou apenas metade em um sucesso. Uma criatura afetada por esta habilidade também recebe a condição Desorientado por 4 rodadas, devido ao poder da explosão. Uma criatura afetada pela condição pode repetir o teste no final de todo turno dela, livrando-se antecipadamente da condição em um sucesso.",
-          "effects": []
+          "effects": [],
+          "requiresSkill": "Modo: Albatroz"
         },
         {
           "name": "Restrição Congênita (Mechamaru)",
@@ -8330,6 +8357,9 @@
             {
               "type": "peMultiplier",
               "value": 1.5
+            },
+            {
+              "type": "physicalSkillsDisadvantage"
             }
           ]
         }
@@ -13069,7 +13099,15 @@
       "costOverride": null,
       "prereq": "",
       "desc": "Você transforma o seu braço em uma forma ofensiva, com várias lâminas surgindo nele. Seus ataques desarmados passam a causar 1d6 de dano cortante.",
-      "effects": []
+      "effects": [
+        {
+          "type": "unarmedOverride",
+          "dmg": "1d6",
+          "dmgType": "Cortante"
+        }
+      ],
+      "mode": "toggle",
+      "defaultInactive": true
     },
     {
       "name": "Escudo Definitivo",
@@ -13091,7 +13129,10 @@
         }
       ],
       "mode": "toggle",
-      "defaultInactive": true
+      "defaultInactive": true,
+      "sustainCost": 1,
+      "reactionDmg": "2d6",
+      "reactionDmgType": "Perfurante"
     },
     {
       "name": "Giro Definitivo",
@@ -13105,7 +13146,8 @@
       "costOverride": null,
       "prereq": "",
       "desc": "Enquanto seu braço está em forma de ataque, você o rotacional rapidamente, transformando-o em uma espécie de broca. Para usar esta habilidade, você precisa estar com Modo de Lâmina ativa. Ao usá-la, você avança contra uma criatura dentro de 12 metros, a qual realiza um teste de resistência de Reflexos, recebendo 3d8 de dano perfurante, ou metade em um sucesso.",
-      "effects": []
+      "effects": [],
+      "requiresSkill": "Modo de Lâmina"
     },
     {
       "name": "Impulso",
@@ -13161,7 +13203,14 @@
       "costOverride": null,
       "prereq": "",
       "desc": "Você modifica a sua cabeça, projetando um canhão a partir de sua mandíbula. Enquanto neste modo, você pode realizar ataques com o canhão imbuído, considerando como se fosse um Canhão de Mão, com 2 níveis de dano acima. Você pode usar tanto Pontaria quanto Feitiçaria para disparos com ele.",
-      "effects": []
+      "effects": [
+        {
+          "type": "albatrozMode"
+        }
+      ],
+      "mode": "toggle",
+      "defaultInactive": true,
+      "sustainCost": 2
     },
     {
       "name": "Canhão Definitivo",
@@ -13175,7 +13224,8 @@
       "costOverride": null,
       "prereq": "",
       "desc": "Você concentra quantidades enormes de energia em seu canhão, realizando um disparo potente. Para usar esta habilidade, você precisa estar com Modo: Albatroz ativado. A criatura alvo realiza um teste de resistência de Reflexos, recebendo 13d10 de dano de força, ou apenas metade em um sucesso. Uma criatura afetada por esta habilidade também recebe a condição Desorientado por 4 rodadas, devido ao poder da explosão. Uma criatura afetada pela condição pode repetir o teste no final de todo turno dela, livrando-se antecipadamente da condição em um sucesso.",
-      "effects": []
+      "effects": [],
+      "requiresSkill": "Modo: Albatroz"
     },
     {
       "name": "Restrição Congênita (Mechamaru)",
@@ -13220,6 +13270,9 @@
         {
           "type": "peMultiplier",
           "value": 1.5
+        },
+        {
+          "type": "physicalSkillsDisadvantage"
         }
       ]
     },

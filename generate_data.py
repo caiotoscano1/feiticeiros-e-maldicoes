@@ -644,7 +644,7 @@ SPEC_AUTO = {
     "Especialista em Escudos": [{"type": "shieldCAToTR"}],
     "Crítico Melhorado": [{"type": "critBonus", "value": 1}],
     "Crítico Aperfeiçoado": [{"type": "critBonusSetMin", "value": 2}],
-    "Golpes Potentes": [{"type": "dmgDieStep", "value": 1}],
+    "Golpes Potentes": [{"type": "dmgDieStep", "value": 1, "requireWeaponMaestria": True}],
     "Arremessos Potentes": [{"type": "weaponGroupDieStep", "group": "arremesso", "value": 1}],
     "Manejo Especial": [{"type": "globalWeaponProp", "target": "$choice"}],
     "Manejo Único": [{"type": "globalWeaponProp", "target": "$choice"}],
@@ -679,6 +679,7 @@ SPEC_AUTO = {
     "Pré-Análise": [{"type": "derived", "target": "atencao", "value": 5}],
     "Pronto para Agir": [{"type": "iniciativaAddAttrMod", "target": "car"}],
     "Físico Controlado": [{"type": "pvReplaceConAttrCap4", "target": "$choice"}],
+    "Purificação da Alma": [{"type": "purificacaoAlma"}],
     # Restringido
     "Manejo Superior": [{"type": "dmgDieStep", "value": 1}],
     "Corpo de Aço": [{"type": "pvAddAttrTotal", "target": "con"}],
@@ -1722,6 +1723,7 @@ for i, (_, toc_name, start_p) in enumerate(tech_toc):
                     {"type": "attr", "target": "int", "value": 4, "capTarget": 30},
                     {"type": "attr", "target": "sab", "value": 4, "capTarget": 30},
                     {"type": "peMultiplier", "value": 1.5},
+                    {"type": "physicalSkillsDisadvantage"},
                 ],
             },
         ]
@@ -2065,7 +2067,11 @@ TECH_SKILL_AUTO = {
     ("Formação de Gelo", "Revestimento de Gelo"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "revestimentoGelo"}]},
     ("Plantas do Desastre", "Revestimento de Espinhos"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "revestimentoEspinhos"}]},
     ("Nulificação de Técnicas", "Arma Celeste"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "weaponExtraDie", "value": "1d10 Radiante"}]},
-    ("Manipulação de Fantoches", "Escudo Definitivo"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "derived", "target": "ca", "value": 2}]},
+    ("Manipulação de Fantoches", "Modo de Lâmina"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "unarmedOverride", "dmg": "1d6", "dmgType": "Cortante"}]},
+    ("Manipulação de Fantoches", "Escudo Definitivo"): {"mode": "toggle", "defaultInactive": True, "sustainCost": 1, "reactionDmg": "2d6", "reactionDmgType": "Perfurante", "effects": [{"type": "derived", "target": "ca", "value": 2}]},
+    ("Manipulação de Fantoches", "Giro Definitivo"): {"requiresSkill": "Modo de Lâmina", "effects": []},
+    ("Manipulação de Fantoches", "Modo: Albatroz"): {"mode": "toggle", "defaultInactive": True, "sustainCost": 2, "effects": [{"type": "albatrozMode"}]},
+    ("Manipulação de Fantoches", "Canhão Definitivo"): {"requiresSkill": "Modo: Albatroz", "effects": []},
     ("Projeção", "Acúmulo de Velocidade"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "acumuloVelocidade"}]},
     ("Proporções", "Proporção Destruidora"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "allHitBonus", "value": -4}, {"type": "extraDmgDice", "value": "2d6"}]},
     ("Proporções", "Proporção Letal"): {"mode": "toggle", "defaultInactive": True, "effects": [{"type": "allHitBonus", "value": -6}, {"type": "extraDmgDice", "value": "3d8"}]},
@@ -2088,6 +2094,9 @@ for _t in techniques:
                 _sk["mode"] = _cfg["mode"]
             if _cfg.get("defaultInactive"):
                 _sk["defaultInactive"] = True
+            for _meta in ("sustainCost", "reactionDmg", "reactionDmgType", "requiresSkill"):
+                if _meta in _cfg:
+                    _sk[_meta] = _cfg[_meta]
             _matched_ts.add(_key)
 _unmatched_ts = set(TECH_SKILL_AUTO.keys()) - _matched_ts
 if _unmatched_ts:
