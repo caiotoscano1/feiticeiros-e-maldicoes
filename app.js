@@ -102,11 +102,40 @@ function normalizeCharacter(ch) {
         grade: 'comum',
         addMaestriaToDmg: false,
         hasMaestria: true,
+        dmgAttr: 'same',
         ...w,
+        dmgAttr: w.dmgAttr || 'same',
         customBonusDice: parseInt(w.customBonusDice || 0, 10) || 0,
         manualDmgOverride: w.manualDmgOverride || ''
       }))
     : [];
+  const hasAnyUnarmed = merged.weapons.some(w => w && (w.id === 'w_unarmed' || String(w.dmg || '').startsWith('Desarmado') || w.group === 'Pugilato'));
+  if (!hasAnyUnarmed) {
+    merged.weapons.unshift({
+      id: 'w_unarmed',
+      name: 'Ataque Desarmado (Punhos)',
+      cat: 'Simples',
+      group: 'Pugilato',
+      dmg: 'Desarmado',
+      crit: 20,
+      type: 'Impacto',
+      props: 'Desarmado',
+      attr: 'auto',
+      dmgAttr: 'same',
+      skill: 'Luta',
+      grade: 'comum',
+      ranged: false,
+      hasMaestria: true,
+      addMaestriaToDmg: false,
+      cursedProps: [],
+      equipped: true,
+      spaces: 0,
+      customBonusHit: 0,
+      customBonusDmg: 0,
+      customBonusDice: 0,
+      manualDmgOverride: ''
+    });
+  }
   merged.inventory = Array.isArray(ch.inventory) ? ch.inventory : [];
   merged.talents = Array.isArray(ch.talents) ? ch.talents : [];
   merged.specAbilities = Array.isArray(ch.specAbilities) ? ch.specAbilities : [];
@@ -127,6 +156,12 @@ function normalizeCharacter(ch) {
         customBonusDice: 0,
         actions: '',
         ...sh,
+        isCapturedCurse: !!sh.isCapturedCurse,
+        preserveStats: !!sh.preserveStats,
+        customCa: sh.customCa !== undefined ? sh.customCa : null,
+        customMov: sh.customMov !== undefined ? sh.customMov : null,
+        curseTechniqueName: sh.curseTechniqueName || '',
+        curseTechniqueSkills: Array.isArray(sh.curseTechniqueSkills) ? sh.curseTechniqueSkills : [],
         attrs: { for: 10, des: 10, con: 10, int: 6, sab: 10, car: 6, ...(sh.attrs || {}) },
         skills: Array.isArray(sh.skills) ? sh.skills : [],
         actionsList: Array.isArray(sh.actionsList)
@@ -145,7 +180,7 @@ function normalizeCharacter(ch) {
   merged.auraConfig = { active: true, element: '', ...(ch.auraConfig || {}) };
   merged.empolgacao = clamp(parseInt(ch.empolgacao || 1, 10) || 1, 1, 5);
   merged.nearbyShikis = clamp(parseInt(ch.nearbyShikis || 0, 10) || 0, 0, 10);
-  // v2.6/v2.8 originChoices nested normalization
+  // v2.6/v2.8/v2.9 originChoices nested normalization
   const bOc = base.originChoices;
   const cOc = ch.originChoices || {};
   merged.originChoices.pick3 = { ...bOc.pick3, ...(cOc.pick3 || {}) };
@@ -180,9 +215,46 @@ function normalizeCharacter(ch) {
   merged.originChoices.inovarEstilo = cOc.inovarEstilo || '';
   merged.originChoices.novoEstiloCount = parseInt(cOc.novoEstiloCount || 0, 10) || 0;
   merged.originChoices.trainingTargets = { ...bOc.trainingTargets, ...(cOc.trainingTargets || {}) };
+  merged.originChoices.maldicaoExtraInvocSlots = Math.max(0, parseInt(cOc.maldicaoExtraInvocSlots || 0, 10) || 0);
+  merged.originChoices.uzumakiExtractedTechs = Array.isArray(cOc.uzumakiExtractedTechs) ? cOc.uzumakiExtractedTechs.filter(Boolean) : [];
+  merged.originChoices.maldicaoModeOverride = cOc.maldicaoModeOverride === true ? true : cOc.maldicaoModeOverride === false ? false : null;
+  merged.trainings = ch.trainings && typeof ch.trainings === 'object' ? ch.trainings : {};
+  // Migrate repeatable training instances cleanly
+  const rawTI = cOc.trainingInstances || {};
+  let tiManejo = Array.isArray(rawTI.manejo_arma) ? rawTI.manejo_arma.filter(Boolean).map(inst => ({
+    id: inst.id || ('tma_' + Math.random().toString(36).slice(2, 7)),
+    weaponId: inst.weaponId || '',
+    weaponName: inst.weaponName || '',
+    steps: [0,1,2,3,4].map(i => !!inst.steps?.[i]),
+    freeCursedProp: inst.freeCursedProp || ''
+  })) : [];
+  if (!tiManejo.length && (merged.originChoices.trainingTargets.manejoArma || (merged.trainings.manejo_arma || []).some(Boolean))) {
+    const legName = merged.originChoices.trainingTargets.manejoArma || '';
+    const legW = merged.weapons.find(wx => wx && (wx.id === legName || normalizePt(wx.name || '') === normalizePt(legName)));
+    tiManejo = [{
+      id: 'tma_0',
+      weaponId: legW ? legW.id : '',
+      weaponName: legW ? legW.name : legName,
+      steps: [0,1,2,3,4].map(i => !!merged.trainings.manejo_arma?.[i]),
+      freeCursedProp: merged.originChoices.trainingTargets.manejoFreeProp || ''
+    }];
+  }
+  let tiPericia = Array.isArray(rawTI.pericia) ? rawTI.pericia.filter(Boolean).map(inst => ({
+    id: inst.id || ('tper_' + Math.random().toString(36).slice(2, 7)),
+    skill: inst.skill || '',
+    steps: [0,1,2,3,4].map(i => !!inst.steps?.[i])
+  })) : [];
+  if (!tiPericia.length && (merged.originChoices.trainingTargets.pericia || (merged.trainings.pericia || []).some(Boolean))) {
+    tiPericia = [{
+      id: 'tper_0',
+      skill: merged.originChoices.trainingTargets.pericia || '',
+      steps: [0,1,2,3,4].map(i => !!merged.trainings.pericia?.[i])
+    }];
+  }
+  merged.originChoices.trainingInstances = { manejo_arma: tiManejo, pericia: tiPericia };
   merged.originChoices.uniformResilienteType = cOc.uniformResilienteType || '';
   merged.originChoices.shieldIsolanteElem = cOc.shieldIsolanteElem || '';
-  // v2.6 combat resources & aura suppression & linked nuclei & v2.8 extensions
+  // v2.6 combat resources & aura suppression & linked nuclei & v2.8/v2.9 extensions
   const cr = ch.combatResources || {};
   merged.combatResources = {
     ...base.combatResources,
@@ -197,6 +269,10 @@ function normalizeCharacter(ch) {
   merged.aptSpend = { canalizar: 1, cobrir: 1, projetar: 1, er: 1, ...(ch.aptSpend || {}) };
   merged.nucleusGroup = { groupId: '', role: 'primary', label: 'Núcleo Primário', status: 'active', ...(ch.nucleusGroup || {}) };
   merged.puppetLink = { masterId: '', role: '', ...(ch.puppetLink || {}) };
+  merged.sharedRev = Math.max(0, parseInt(ch.sharedRev || 0, 10) || 0);
+  merged.unarmedLiteralRule = !!ch.unarmedLiteralRule;
+  merged.skillsInitialized = ch.skillsInitialized !== undefined ? !!ch.skillsInitialized : true;
+  merged.skillAttrOverrides = (ch.skillAttrOverrides && typeof ch.skillAttrOverrides === 'object') ? { ...ch.skillAttrOverrides } : {};
   merged.lutaAttr = ch.lutaAttr || 'auto';
   merged.soulCriticalEffect = ch.soulCriticalEffect || 'none';
   merged.extraTechniques = Array.isArray(ch.extraTechniques) ? ch.extraTechniques.filter(Boolean).map(et => ({ ...et, domainEffects: Array.isArray(et.domainEffects) ? et.domainEffects : [] })) : [];
@@ -207,7 +283,6 @@ function normalizeCharacter(ch) {
   merged.customSkillNames = { ...base.customSkillNames, ...(ch.customSkillNames || {}) };
   merged.skills = ch.skills || {};
   merged.skillOutros = ch.skillOutros || {};
-  merged.trainings = ch.trainings || {};
   merged.folderId = ch.folderId ? String(ch.folderId) : null;
   merged.roleTag = ch.roleTag ? String(ch.roleTag) : '';
   merged.pinned = !!ch.pinned;
@@ -242,6 +317,7 @@ function loadCharacters() {
   } catch {
     characters = [];
   }
+  if (typeof reconcileAllSharedGroups === 'function') reconcileAllSharedGroups();
   if (characters.length > 0) {
     currentId = characters[0].id;
     viewMode = 'sheet';
@@ -295,8 +371,208 @@ function saveFolders() {
   }
 }
 
-function saveCharacters() {
+let _isSyncingShared = false;
+
+function _cloneDeep(val) {
+  if (val === undefined) return undefined;
+  return JSON.parse(JSON.stringify(val));
+}
+
+function getSharedGroupSets(c) {
+  const sets = [];
+  if (!c) return sets;
+  const gid = c.nucleusGroup?.groupId;
+  if (gid) {
+    const nPeers = characters.filter(ch => ch && ch.nucleusGroup?.groupId === gid);
+    if (nPeers.length >= 2) {
+      sets.push({ kind: 'nucleus', label: 'Núcleos (Corpo Amaldiçoado)', peers: nPeers });
+    }
+  }
+  const masterId = c.puppetLink?.masterId;
+  if (masterId) {
+    const master = characters.find(ch => ch && ch.id === masterId);
+    if (master) {
+      const puppets = characters.filter(ch => ch && ch.puppetLink?.masterId === master.id);
+      sets.push({ kind: 'puppet', label: `Mestre ${master.name}`, master, puppets, peers: [master, ...puppets] });
+    }
+  } else {
+    const puppets = characters.filter(ch => ch && ch.puppetLink?.masterId === c.id);
+    if (puppets.length > 0) {
+      sets.push({ kind: 'puppet', label: `Fantoche(s) de ${c.name}`, master: c, puppets, peers: [c, ...puppets] });
+    }
+  }
+  return sets;
+}
+
+function copySharedBlocks(from, to, kind) {
+  if (!from || !to || from.id === to.id) return;
+  // 1) Perfil Amaldiçoado completo (Técnica principal, extras, ativa, skills, domínio)
+  to.technique = _cloneDeep(from.technique || createDefaultCharacter({}).technique);
+  to.extraTechniques = _cloneDeep(Array.isArray(from.extraTechniques) ? from.extraTechniques : []);
+  to.activeTechniqueId = from.activeTechniqueId || 'primary';
+  if (to.activeTechniqueId !== 'primary' && !to.extraTechniques.some(et => et && et.id === to.activeTechniqueId)) {
+    to.activeTechniqueId = 'primary';
+  }
+  // 2) Treinamentos completos (todas as 11 trilhas + alvos + instâncias repetíveis)
+  to.trainings = _cloneDeep(from.trainings && typeof from.trainings === 'object' ? from.trainings : {});
+  to.originChoices = to.originChoices || {};
+  const fOc = from.originChoices || {};
+  to.originChoices.trainingTargets = _cloneDeep(fOc.trainingTargets || { manejoArma: '', pericia: '', compreensaoApt: '', potFisicoA: 'for', potFisicoB: 'des' });
+  to.originChoices.trainingInstances = _cloneDeep(fOc.trainingInstances || { manejo_arma: [], pericia: [] });
+  // 3) Inventário & Arsenal completos (mochila, armas, uniforme, escudo, kits, kitBuffs)
+  to.inventory = _cloneDeep(Array.isArray(from.inventory) ? from.inventory : []);
+  to.weapons = _cloneDeep(Array.isArray(from.weapons) ? from.weapons : []);
+  to.uniform = _cloneDeep(from.uniform || { modId: 'comum', props: [], name: 'Uniforme Escolar Jujutsu' });
+  to.shield = _cloneDeep(from.shield || { id: 'nenhum', props: [] });
+  to.kits = _cloneDeep(Array.isArray(from.kits) ? from.kits : []);
+  to.kitBuffs = _cloneDeep(from.kitBuffs || { armeiroWeapon: false, armeiroShield: false, armeiroMaestria: 0, cookMaestria: 0, mealProps: [] });
+  // 4) Invocações completas (incluindo maldições capturadas, PV atual, em campo e Uzumaki)
+  to.shikigamis = _cloneDeep(Array.isArray(from.shikigamis) ? from.shikigamis : []);
+  to.originChoices.maldicaoExtraInvocSlots = Math.max(0, parseInt(fOc.maldicaoExtraInvocSlots || 0, 10) || 0);
+  to.originChoices.uzumakiExtractedTechs = _cloneDeep(Array.isArray(fOc.uzumakiExtractedTechs) ? fOc.uzumakiExtractedTechs : []);
+  to.originChoices.maldicaoModeOverride = fOc.maldicaoModeOverride === true ? true : fOc.maldicaoModeOverride === false ? false : null;
+
+  // Campos específicos por tipo de vínculo
+  if (kind === 'puppet') {
+    to.peCur = from.peCur;
+    to.aptitudeLevels = _cloneDeep(from.aptitudeLevels || { energia: 0, controle: 0, barreira: 0, dominio: 0, reversa: 0 });
+    to.aptitudes = _cloneDeep(Array.isArray(from.aptitudes) ? from.aptitudes : []);
+    to.auraConfig = _cloneDeep(from.auraConfig || { active: true, element: '' });
+    to.concentrarAuraDisabled = _cloneDeep(Array.isArray(from.concentrarAuraDisabled) ? from.concentrarAuraDisabled : []);
+    to.transferredAura = _cloneDeep(from.transferredAura || { name: '', active: false });
+  } else if (kind === 'nucleus') {
+    to.integridadeCur = from.integridadeCur;
+    to.integridadeTemp = from.integridadeTemp || 0;
+    to.soulCriticalEffect = from.soulCriticalEffect || 'none';
+  }
+}
+
+function propagateSharedGroupState(src, opts = {}) {
+  if (!src || _isSyncingShared) return;
+  const { bumpRev = true, doSave = false } = (typeof opts === 'boolean') ? { doSave: opts, bumpRev: true } : opts;
+  const sets = getSharedGroupSets(src);
+  if (!sets.length) return;
+  _isSyncingShared = true;
   try {
+    const visited = new Set([src.id]);
+    const queue = [{ node: src, kind: null }];
+    let maxRev = Number(src.sharedRev) || 0;
+    sets.forEach(s => s.peers.forEach(p => { maxRev = Math.max(maxRev, Number(p.sharedRev) || 0); }));
+    const nextRev = bumpRev ? (maxRev + 1) : maxRev;
+    src.sharedRev = nextRev;
+    while (queue.length) {
+      const { node } = queue.shift();
+      const nodeSets = getSharedGroupSets(node);
+      for (const s of nodeSets) {
+        for (const peer of s.peers) {
+          if (!peer || visited.has(peer.id)) continue;
+          visited.add(peer.id);
+          copySharedBlocks(src, peer, s.kind);
+          peer.sharedRev = nextRev;
+          queue.push({ node: peer, kind: s.kind });
+        }
+      }
+    }
+  } finally {
+    _isSyncingShared = false;
+  }
+  if (doSave) saveCharacters({ skipSync: true });
+}
+
+function pullLatestSharedGroupState(target) {
+  if (!target || _isSyncingShared) return false;
+  const sets = getSharedGroupSets(target);
+  if (!sets.length) return false;
+  let pulled = false;
+  _isSyncingShared = true;
+  try {
+    for (const s of sets) {
+      let best = target;
+      let bestRev = Number(target.sharedRev) || 0;
+      for (const peer of s.peers) {
+        if (!peer) continue;
+        const r = Number(peer.sharedRev) || 0;
+        if (r > bestRev) {
+          bestRev = r;
+          best = peer;
+        }
+      }
+      if (best.id !== target.id && bestRev > (Number(target.sharedRev) || 0)) {
+        copySharedBlocks(best, target, s.kind);
+        target.sharedRev = bestRev;
+        pulled = true;
+      }
+    }
+  } finally {
+    _isSyncingShared = false;
+  }
+  return pulled;
+}
+
+function reconcileAllSharedGroups() {
+  const seenGroups = new Set();
+  characters.forEach(ch => {
+    if (!ch) return;
+    getSharedGroupSets(ch).forEach(s => {
+      const key = s.kind + ':' + s.peers.map(p => p.id).sort().join(',');
+      if (seenGroups.has(key)) return;
+      seenGroups.add(key);
+      // Choose highest sharedRev; tie-break prefers primary nucleus or puppet master
+      let best = s.peers[0];
+      s.peers.forEach(p => {
+        const pr = Number(p.sharedRev) || 0;
+        const br = Number(best.sharedRev) || 0;
+        if (pr > br) best = p;
+        else if (pr === br) {
+          const pPri = (s.kind === 'nucleus' && p.nucleusGroup?.role === 'primary') || (s.kind === 'puppet' && s.master && p.id === s.master.id);
+          const bPri = (s.kind === 'nucleus' && best.nucleusGroup?.role === 'primary') || (s.kind === 'puppet' && s.master && best.id === s.master.id);
+          if (pPri && !bPri) best = p;
+        }
+      });
+      const rev = Math.max(1, Number(best.sharedRev) || 0);
+      best.sharedRev = rev;
+      s.peers.forEach(p => {
+        if (p.id !== best.id) {
+          copySharedBlocks(best, p, s.kind);
+          p.sharedRev = rev;
+        }
+      });
+    });
+  });
+}
+
+function activateCharacterById(targetId, opts = {}) {
+  if (!targetId) return false;
+  const target = characters.find(ch => ch && ch.id === targetId);
+  if (!target) return false;
+  const oldChar = currentChar();
+  if (oldChar && oldChar.id !== targetId && !opts.skipOldSync) {
+    propagateSharedGroupState(oldChar, { bumpRev: true, doSave: false });
+  }
+  currentId = targetId;
+  pullLatestSharedGroupState(target);
+  saveCharacters({ skipSync: true });
+  viewMode = opts.viewMode || 'sheet';
+  renderApp({ preserveScroll: !!opts.preserveScroll });
+  if (!opts.preserveScroll) window.scrollTo(0, 0);
+  return true;
+}
+
+function renderSharedSyncBanner(c, areaLabel) {
+  const sets = getSharedGroupSets(c);
+  if (!sets.length) return '';
+  const labels = sets.map(s => `${esc(s.label)} (${s.peers.length} fichas)`).join(' • ');
+  return `<div class="shared-sync-banner" title="Perfil Amaldiçoado, Treinamentos, Inventário, Armas, Uniforme, Escudo, Kits e Invocações são 100% sincronizados automaticamente.">🔗 <b>${esc(areaLabel)}</b> sincronizado 100% com ${labels}</div>`;
+}
+
+function saveCharacters(opts = {}) {
+  try {
+    if (!opts.skipSync && !_isSyncingShared && viewMode !== 'home' && viewMode !== 'organizer') {
+      const cur = currentChar();
+      if (cur && getSharedGroupSets(cur).length) {
+        propagateSharedGroupState(cur, { bumpRev: true, doSave: false });
+      }
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(characters));
   } catch {
     // ignore storage quota errors
@@ -657,7 +933,7 @@ function renderHomeView() {
         <div class="home-kanji-bg" aria-hidden="true">呪術師録</div>
         <div class="home-cover-body">
           <div class="home-stamp-row">
-            <span class="home-mark">呪 F&amp;M v2.8</span>
+            <span class="home-mark">呪 F&amp;M v2.9</span>
             <span class="home-chapter-tag">LIVRO BÁSICO v2.0 + ENCICLOPÉDIA</span>
           </div>
           <h1>Feiticeiros<br/>&amp; Maldições</h1>
@@ -676,10 +952,7 @@ function renderHomeView() {
 }
 
 function openCharacter(id) {
-  currentId = id;
-  viewMode = 'sheet';
-  renderApp({ preserveScroll: false });
-  window.scrollTo(0, 0);
+  activateCharacterById(id, { preserveScroll: false });
 }
 
 function renderApp(opts = {}) {
@@ -693,7 +966,7 @@ function renderApp(opts = {}) {
   if (viewMode === 'organizer') {
     if (typeof renderOrganizerView === 'function') renderOrganizerView();
     syncViewVisibility();
-    saveCharacters();
+    saveCharacters({ skipSync: true });
     if (typeof saveFolders === 'function') saveFolders();
     if (preserveScroll) {
       const restore = () => window.scrollTo(0, prevY);
@@ -706,13 +979,13 @@ function renderApp(opts = {}) {
     currentId = null;
     if (viewMode !== 'overlay') viewMode = 'home';
     syncViewVisibility();
-    saveCharacters();
+    saveCharacters({ skipSync: true });
     return;
   }
 
   if (viewMode === 'home') {
     syncViewVisibility();
-    saveCharacters();
+    saveCharacters({ skipSync: true });
     return;
   }
 
@@ -723,6 +996,7 @@ function renderApp(opts = {}) {
   }
 
   const c = currentChar();
+  if (typeof pullLatestSharedGroupState === 'function') pullLatestSharedGroupState(c);
   const nucBon = typeof getSharedNucleusBonuses === 'function' ? getSharedNucleusBonuses(c) : null;
   const pupCtx = typeof getSharedPuppetContext === 'function' ? getSharedPuppetContext(c) : null;
   const calc = computeSheet(c, nucBon, pupCtx);
@@ -730,8 +1004,6 @@ function renderApp(opts = {}) {
   c.pvCur = clamp(c.pvCur ?? calc.pvMax, 0, calc.pvMax);
   c.peCur = clamp(c.peCur ?? calc.peMax, 0, calc.peMax);
   c.integridadeCur = clamp(c.integridadeCur ?? calc.integridadeMax, 0, calc.integridadeMax);
-  if (typeof syncNucleusSharedState === 'function') syncNucleusSharedState(c, false);
-  if (typeof syncPuppetSharedState === 'function') syncPuppetSharedState(c, false);
 
   const sel = document.getElementById('charSelect');
   if (sel) {
@@ -785,22 +1057,37 @@ function renderHero(c, calc) {
   const specLabel = formatSpecLabel(c);
   const pvTitle = (calc.derivedSources?.pvMax || []).join(' | ');
   const peTitle = (calc.derivedSources?.peMax || []).join(' | ');
-  const multiStepperHtml = hasMulti ? `
-    <div style="grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:4px; border-top:1px solid var(--border-subtle);">
-      ${(calc.ownedSpecs || [c.spec]).map(spName => {
-        const spLv = calc.specLevels?.[spName] || 1;
-        const shortSp = spName.replace('Especialista em ', 'Esp. ');
-        const spDef = SPECS[spName];
-        const tip = spDef ? `+${spDef.pvLv}+CON PV / +${spDef.peLv} ${spDef.isVigor ? 'Vigor' : 'PE'}${spDef.addTechAttrToPE ? ' (+Téc. 1×)' : ''} • ${spDef.hitDie}` : '';
-        return `<span class="pill cyan" style="display:inline-flex; align-items:center; gap:4px; padding:2px 6px;" title="${esc(tip)}">
-          <span>${esc(shortSp)} <b>${spLv}</b></span>
-          <button class="small" style="padding:0 5px; line-height:1.25;" onclick="adjustSpecLevel('${esc(spName)}', -1)">-</button>
-          <button class="small cyan" style="padding:0 5px; line-height:1.25;" onclick="adjustSpecLevel('${esc(spName)}', 1)">+</button>
-        </span>`;
-      }).join('')}
-      <button class="small" style="padding:2px 7px;" onclick="openMulticlassScreen()">+ Multiclasse</button>
-    </div>
-  ` : '';
+  const levelFieldHtml = hasMulti ? `
+      <div class="field multi-hero-field">
+        <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+          <span>Nível Total <b>${calc.level}</b> • Maestria ${fmtSign(calc.maestria)}${(c.pendingLevelClaims?.length || 0) ? ` <span class="pill gold pending-hero-pill" onclick="openNextPendingClaim()" title="Reivindicar pendências de nível">🔔 ${c.pendingLevelClaims.length}</span>` : ''}</span>
+          <button class="small cyan" style="padding:1px 7px; font-size:0.68rem;" onclick="openMulticlassScreen()">+ Classe</button>
+        </label>
+        <div class="multi-hero-box">
+          ${[{ spName: c.spec, spLv: calc.specLevels?.[c.spec] || parseInt(c.primarySpecLevel || 1, 10), mcIdx: -1 },
+             ...(c.multiclass || []).map((m, mi) => ({ spName: m.spec, spLv: Math.max(1, parseInt(m.level || 1, 10)), mcIdx: mi }))
+            ].map(({ spName, spLv, mcIdx }) => {
+              const shortSp = spName.replace('Especialista em ', 'Esp. ');
+              const spDef = SPECS[spName];
+              const tip = spDef ? `+${spDef.pvLv}+CON PV / +${spDef.peLv} ${spDef.isVigor ? 'Vigor' : 'PE'}${spDef.addTechAttrToPE ? ' (+Téc. 1×)' : ''} • ${spDef.hitDie}` : '';
+              return `<span class="multi-hero-chip" title="${esc(tip)}">
+                <span class="mc-name">${esc(shortSp)}${mcIdx === -1 ? ' ★' : ''}</span>
+                <button class="small" onclick="adjustSpecLevel('${escAttr(spName)}', -1)" title="Reduzir 1 nível de ${esc(spName)}">-</button>
+                <b class="num">${spLv}</b>
+                <button class="small cyan" onclick="adjustSpecLevel('${escAttr(spName)}', 1)" title="Subir 1 nível de ${esc(spName)}">+</button>
+                ${mcIdx >= 0 ? `<button class="small danger" style="padding:0 4px;" onclick="removeMulticlass(${mcIdx})" title="Remover ${esc(spName)}">✕</button>` : ''}
+              </span>`;
+            }).join('')}
+        </div>
+      </div>` : `
+      <div class="field">
+        <label>Nível • Maestria ${fmtSign(calc.maestria)}${(c.pendingLevelClaims?.length || 0) ? ` <span class="pill gold pending-hero-pill" onclick="openNextPendingClaim()" title="Reivindicar pendências de nível">🔔 ${c.pendingLevelClaims.length}</span>` : ''}</label>
+        <div class="lv-stepper-wrap">
+          <button class="small" onclick="stepCharLevel(-1)" title="Diminuir 1 nível">-</button>
+          <input type="number" min="1" max="20" value="${calc.level}" onchange="setTotalOrPrimaryLevel(this.value)" />
+          <button class="small primary" onclick="stepCharLevel(1)" title="Subir 1 nível e reivindicar ganhos">+</button>
+        </div>
+      </div>`;
 
   document.getElementById('heroCard').innerHTML = `
     <div class="identity-grid">
@@ -808,16 +1095,7 @@ function renderHero(c, calc) {
         <label>Nome do Personagem</label>
         <input type="text" value="${esc(c.name)}" oninput="setFieldLive('name', this.value)" />
       </div>
-      <div class="field">
-        <label>${hasMulti ? 'Nível Total' : 'Nível'} • Maestria ${fmtSign(calc.maestria)}${(c.pendingLevelClaims?.length || 0) ? ` <span class="pill gold pending-hero-pill" onclick="openNextPendingClaim()" title="Reivindicar pendências de nível">🔔 ${c.pendingLevelClaims.length}</span>` : ''}</label>
-        ${hasMulti
-          ? `<input type="text" readonly value="${calc.level} (via classes)" title="${esc(specLabel)}" style="opacity:0.9; cursor:pointer;" onclick="switchPage('habilidades')" />`
-          : `<div class="lv-stepper-wrap">
-              <button class="small" onclick="stepCharLevel(-1)" title="Diminuir 1 nível">-</button>
-              <input type="number" min="1" max="20" value="${calc.level}" onchange="setTotalOrPrimaryLevel(this.value)" />
-              <button class="small primary" onclick="stepCharLevel(1)" title="Subir 1 nível e reivindicar ganhos">+</button>
-            </div>`}
-      </div>
+      ${levelFieldHtml}
       <div class="field">
         <label>Origem</label>
         <select onchange="changeOrigin(this.value)">
@@ -849,7 +1127,6 @@ function renderHero(c, calc) {
         <label>XP (Próx: ${calc.nextLevelXP.toLocaleString('pt-BR')})</label>
         <input type="number" min="0" value="${c.xp || 0}" onchange="setField('xp', Math.max(0,+this.value||0))" />
       </div>
-      ${multiStepperHtml}
     </div>
 
     <div class="bars-col">
@@ -1037,9 +1314,14 @@ function renderAlerts(calc) {
   box.innerHTML = calc.alerts.map(a => `<span>⚠️ ${esc(a)}</span>`).join('');
 }
 
+function resolveClaimTab(cl) {
+  const raw = cl?.targetTab || cl?.tab || 'habilidades';
+  return raw === 'aptidoes' ? 'tecnica' : raw;
+}
+
 function renderNavTabs(c, calc) {
   const claims = Array.isArray(c.pendingLevelClaims) ? c.pendingLevelClaims : [];
-  const countFor = (tabId) => claims.filter(cl => (cl.tab || 'habilidades') === tabId).length;
+  const countFor = (tabId) => claims.filter(cl => resolveClaimTab(cl) === tabId).length;
   const tabs = [
     { id: 'combate', kanji: '戦闘', label: 'Combate' },
     { id: 'pericias', kanji: '技能', label: 'Perícias', badge: Object.values(calc.skills).filter(s => s.state !== 'none').length },
@@ -1072,7 +1354,7 @@ function switchPage(id) {
 }
 
 function renderPendingBannerForTab(c, tabId) {
-  const list = (c.pendingLevelClaims || []).filter(cl => (cl.tab || 'habilidades') === tabId);
+  const list = (c.pendingLevelClaims || []).filter(cl => resolveClaimTab(cl) === tabId);
   if (!list.length) return '';
   return `<div class="pending-claims-banner">
     <div class="pending-claims-head"><strong>🔔 Pendências de Nível nesta aba (${list.length})</strong></div>
@@ -1136,20 +1418,42 @@ function renderPageCombate(c, calc) {
     const r = computeWeaponRoll(w, c, calc);
     const hitTip = `Acerto (${r.skillUsed}): ${(r.hitBreakdown || []).join(' • ')}`;
     const dmgTip = [`Auto: ${r.autoDmgFormula}`, ...(r.dmgBreakdown || []), ...r.breakdown].filter(Boolean).join(' • ');
-    const cursedPills = (w.cursedProps || []).map(p => `<span class="pill cyan" style="font-size:0.65rem; padding:1px 5px;">${esc(p)}</span>`).join(' ');
+    const allCursedProps = [...(w.cursedProps || [])];
+    if (r.manejoInfo?.freeCursedProp && !allCursedProps.includes(r.manejoInfo.freeCursedProp)) allCursedProps.push(r.manejoInfo.freeCursedProp);
+    const cursedPills = allCursedProps.map(p => `<span class="pill cyan" style="font-size:0.65rem; padding:1px 5px;">${esc(p)}${p === r.manejoInfo?.freeCursedProp ? ' ★' : ''}</span>`).join(' ');
     const gradeDef = typeof WEAPON_GRADES !== 'undefined' && w.grade && w.grade !== 'comum' ? WEAPON_GRADES.find(g => g.id === w.grade) : null;
+    const hitAttrShort = r.attrKey.toUpperCase();
+    const dmgAttrShort = (r.dmgAttrKey || r.attrKey).toUpperCase();
+    const isHitCustom = w.attr && w.attr !== 'auto';
+    const isDmgCustom = !!r.hasCustomDmgAttr;
     const dmgHtml = r.dmgFormula === '-' ? '-' : `
       <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
         <button class="small" onclick="rollWeaponDamage(${idx}, false)" title="${esc(dmgTip)}">${esc(r.dmgFormula)}${r.secondaryDmgFormula ? ' (1M)' : ''}</button>
         <button class="small crimson" onclick="rollWeaponCrit(${idx})" title="Crítico: ${esc(r.critDmgFormula)} (dobra dados, não fixos — LB p. 326)">💥 ${esc(r.critDmgFormula)}</button>
         ${r.secondaryDmgFormula ? `<button class="small" onclick="rollWeaponDamage(${idx}, true)" title="Duas mãos • ${esc(dmgTip)}">${esc(r.secondaryDmgFormula)} (2M)</button>` : ''}
+        <button class="quick-attr-btn ${isDmgCustom ? 'custom' : ''}" onclick="openQuickAttrPopover(event, 'weaponDmg', ${idx})" title="Atributo do bônus de dano (clique para escolher ou use ⇄)">+${dmgAttrShort}</button>
+        <button class="quick-attr-swap" onclick="quickToggleWeaponAttr(${idx}, 'dmg')" title="Trocar rápido FOR ↔ DES no dano">⇄</button>
         ${r.isManual ? `<span class="pill gold" style="font-size:0.62rem; padding:1px 5px;" title="Auto seria: ${esc(r.autoDmgFormula)}">Manual</span>` : ''}
       </div>
     `;
     return `
       <tr>
-        <td><b class="detail-link" onclick="openDetailModal('weapon', ${idx})">${esc(w.name)} <span class="info-dot">ⓘ</span></b> ${w.equipped ? '<span class="pill cyan">Eq.</span>' : ''}${gradeDef ? ` <span class="pill gold" style="font-size:0.62rem; padding:1px 5px;">${esc(gradeDef.name.split(' (')[0])}</span>` : ''}${w.hasMaestria === false ? ' <span class="pill">Sem M.</span>' : ''}</td>
-        <td><button class="small cyan" onclick="rollWeaponAttack(${idx})" title="${esc(hitTip)}">1d20${fmtSign(r.hitBonus)}</button></td>
+        <td>
+          <b class="detail-link" onclick="openDetailModal('weapon', ${idx})">${esc(w.name)} <span class="info-dot">ⓘ</span></b>
+          ${w.equipped ? '<span class="pill cyan">Eq.</span>' : ''}
+          ${gradeDef ? ` <span class="pill gold" style="font-size:0.62rem; padding:1px 5px;">${esc(gradeDef.name.split(' (')[0])}</span>` : ''}
+          ${!r.hasMaestria ? ' <span class="pill">Sem M.</span>' : ''}
+          ${r.grantedMaestriaByManejo ? ' <span class="pill green" style="font-size:0.6rem; padding:0 4px;" title="Maestria concedida pelo Manejo de Arma (1ª etapa)">M★</span>' : ''}
+          ${r.manejoInfo?.hasStep4Crit ? ' <span class="pill gold" style="font-size:0.6rem; padding:0 4px;" title="Manejo 4ª etapa: acesso ao efeito crítico do grupo">Crit✓</span>' : ''}
+        </td>
+        <td>
+          <div style="display:flex; gap:3px; align-items:center; flex-wrap:wrap;">
+            <button class="small cyan" onclick="rollWeaponAttack(${idx})" title="${esc(hitTip)}">1d20${fmtSign(r.hitBonus)}</button>
+            <button class="quick-attr-btn ${isHitCustom ? 'custom' : ''}" onclick="openQuickAttrPopover(event, 'weaponHit', ${idx})" title="Escolher atributo de ataque">${hitAttrShort}</button>
+            <button class="quick-attr-swap" onclick="quickToggleWeaponAttr(${idx}, 'hit')" title="Trocar rápido FOR ↔ DES no acerto">⇄</button>
+            ${r.manejoInfo?.hasStep2D10 ? `<button class="small gold" style="padding:1px 5px; font-size:0.68rem;" onclick="rollWeaponManejoD10(${idx})" title="Manejo de Arma (2ª etapa): 1×/rodada soma +1d10 no ataque">+1d10</button>` : ''}
+          </div>
+        </td>
         <td>${dmgHtml}</td>
         <td class="num">${r.crit}${r.critExtraDice ? ` <span class="pill gold" style="font-size:0.6rem; padding:0 4px;">+${r.critExtraDice}d</span>` : ''}</td>
         <td>${esc(r.effectiveType || w.type || '-')}</td>
@@ -1207,7 +1511,10 @@ function renderPageCombate(c, calc) {
   const hasLutador = (calc.ownedSpecs || []).includes('Lutador');
   const hasNearbyShikiAb = (c.specAbilities || []).some(sa => sa && /^(Guarda Viva|Rede de Detecção)$/i.test(sa.name));
   const empDie = getEmpolgacaoDie(c);
-  const statesBarHtml = (stanceChips.length || hasLutador || hasNearbyShikiAb) ? `
+  const tf = calc.trainingCombatFlags || {};
+  const hasMald = !!calc.maldicaoManip?.active;
+  const hasAnyTrainingBtn = tf.controleStep2 || tf.controleComplete || tf.potFisicoComplete || tf.lutaComplete || tf.lutaStep2 || (tf.trainedSkillsPerks || []).length > 0;
+  const statesBarHtml = (stanceChips.length || hasLutador || hasNearbyShikiAb || hasMald || hasAnyTrainingBtn) ? `
     <div class="combat-strip">
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; flex:1;">
         ${hasLutador ? `
@@ -1227,6 +1534,17 @@ function renderPageCombate(c, calc) {
             <button class="small" style="padding:2px 6px;" onclick="setNearbyShikis(${(c.nearbyShikis || 0) + 1})">+</button>
           </span>
         ` : ''}
+        ${hasMald ? `
+          <button class="small cyan" onclick="openMaldicaoEmergencialModal()">🌀 Emergencial</button>
+          <button class="small gold" onclick="openMaldicaoBatchSummonModal('explosiva')">⚡ Explosiva</button>
+          <button class="small crimson" onclick="openUzumakiModal()">🌑 Uzumaki</button>
+        ` : ''}
+        ${tf.controleStep2 ? `<button class="small cyan" onclick="useTrainingQuickAction('controle_temp')" title="Controle de Energia (2ª): +1d4+1 PE temporários ao iniciar combate">+1d4+1 PE Temp</button>` : ''}
+        ${tf.controleComplete ? `<button class="small gold" onclick="useTrainingQuickAction('controle_round')" title="Controle de Energia (Completo): recupera ⌊Maestria/2⌋ PE no início da rodada">+${Math.floor(calc.maestria / 2)} PE/rod.</button>` : ''}
+        ${tf.potFisicoComplete ? `<button class="small gold" onclick="useTrainingQuickAction('vigor_round')" title="Potencial Físico (Completo): recupera ⌊Maestria/2⌋ Vigor no início da rodada">+${Math.floor(calc.maestria / 2)} Vigor/rod.</button>` : ''}
+        ${tf.lutaStep2 ? `<span class="pill cyan" title="Treino de Luta (2ª)">+2 Agarr./Derr./Emp.</span>` : ''}
+        ${tf.lutaComplete ? `<span class="pill gold" title="Treino de Luta (Completo): 1×/rodada vantagem em Luta">Vant. Luta (1×/rod)</span>` : ''}
+        ${(tf.trainedSkillsPerks || []).map(p => `<span class="pill" title="${p.step2Adv ? 'Vantagem 2×/descanso ' : ''}${p.step4Auto ? 'Sucesso auto 1×/cena ' : ''}${p.completeReroll5 ? 'Rerola <5 no d20' : ''}">🎯 ${esc(p.skill)}</span>`).join('')}
         ${stanceChips.join('')}
       </div>
     </div>
@@ -1397,6 +1715,7 @@ function renderSkillRow(sk) {
   const isMental = sk.attr === 'int' || sk.attr === 'sab';
   const masterSkills = (typeof getSharedPuppetContext === 'function') ? getSharedPuppetContext(c)?.mentalSkills : null;
   const masterBonus = (isMental && masterSkills && masterSkills[sk.rawName] !== undefined) ? masterSkills[sk.rawName] : null;
+  const attrShort = (sk.attrLabel || sk.attr.toUpperCase());
   return `
     <div class="skill-row ${sk.isTR ? 'tr-skill' : ''}" title="${esc(sk.sources.join(' | '))}">
       <div class="skill-left">
@@ -1405,11 +1724,14 @@ function renderSkillRow(sk) {
           <div style="font-size:0.83rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
             ${esc(sk.name)} ${sk.isTR ? '<span class="pill crimson" style="font-size:0.6rem; padding:1px 5px;">TR</span>' : ''}${sk.disadvantage ? ' <span class="pill gold" style="font-size:0.58rem; padding:0 4px;" title="Desvantagem (Restrição Congênita)">DESV.</span>' : ''}
           </div>
-          <div class="small-text">${esc(sk.attrLabel || sk.attr.toUpperCase())} (${fmtSign(sk.attrMod)}) • ½Nív +${sk.halfLevel}${sk.autoB ? ` • Auto ${fmtSign(sk.autoB)}` : ''}${sk.pen ? ` • Pen ${sk.pen}` : ''}</div>
+          <div class="small-text" style="display:flex; align-items:center; gap:3px; flex-wrap:wrap;">
+            <button class="quick-attr-btn ${sk.isAttrCustom ? 'custom' : ''}" onclick="openQuickAttrPopover(event, 'skill', ${idx})" title="Trocar atributo base desta perícia (padrão: ${(sk.defaultAttr || sk.attr).toUpperCase()})">${esc(attrShort)}</button>
+            <span>(${fmtSign(sk.attrMod)}) • ½Nív +${sk.halfLevel}${sk.autoB ? ` • Auto ${fmtSign(sk.autoB)}` : ''}${sk.pen ? ` • Pen ${sk.pen}` : ''}</span>
+          </div>
         </div>
       </div>
       <div class="skill-right">
-        ${isLuta ? `<select style="width:auto; padding:2px 3px; font-size:0.68rem;" onchange="setField('lutaAttr', this.value)" title="Atributo de Luta (LB p. 309)"><option value="auto" ${(c.lutaAttr || 'auto') === 'auto' ? 'selected' : ''}>Auto</option><option value="for" ${c.lutaAttr === 'for' ? 'selected' : ''}>FOR</option><option value="des" ${c.lutaAttr === 'des' ? 'selected' : ''}>DES</option></select>` : ''}
+        ${isLuta ? `<button class="quick-attr-swap luta-swap" onclick="toggleLutaQuickAttr()" title="Alternar rápido FOR ↔ DES em Luta (1 clique)">${sk.attr.toUpperCase()} ⇄</button>` : ''}
         ${masterBonus !== null ? `<button class="small cyan" style="padding:2px 5px; font-size:0.68rem;" onclick="rollWithMasterSkill('${esc(sk.rawName)}')" title="Visão compartilhada: rolar usando ${sk.name} do Mestre (${fmtSign(masterBonus)})">👁️ ${fmtSign(masterBonus)}</button>` : ''}
         <input class="skill-outros" type="number" value="${sk.outros}" title="Bônus Manual / Outros" onchange="setSkillOutrosIdx(${idx}, +this.value||0)" />
         <div class="skill-roll" onclick="rollSkillIdx(${idx})">${fmtSign(sk.total)}</div>
@@ -1418,12 +1740,336 @@ function renderSkillRow(sk) {
   `;
 }
 
+// ---------------- QUICK 1-CLICK ATTRIBUTE SWAP & POPOVER + TRAINING ACTIONS ----------------
+function closeQuickAttrPopover() {
+  const el = document.getElementById('quickAttrPopover');
+  if (el) el.remove();
+}
+function toggleLutaQuickAttr() {
+  const c = currentChar();
+  if (!c) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const curAttr = calc.skills?.['Luta']?.attr || 'for';
+  const nextAttr = curAttr === 'des' ? 'for' : 'des';
+  c.skillAttrOverrides = c.skillAttrOverrides || {};
+  c.skillAttrOverrides['Luta'] = nextAttr;
+  c.lutaAttr = nextAttr;
+  renderApp();
+}
+function setSkillAttrOverride(skillIdx, attrKey) {
+  const c = currentChar();
+  const skDef = SKILLS_DEF[skillIdx];
+  if (!c || !skDef) return;
+  c.skillAttrOverrides = c.skillAttrOverrides || {};
+  if (!attrKey || attrKey === 'default') {
+    delete c.skillAttrOverrides[skDef.name];
+    if (skDef.name === 'Luta') c.lutaAttr = 'auto';
+  } else {
+    c.skillAttrOverrides[skDef.name] = attrKey;
+    if (skDef.name === 'Luta') c.lutaAttr = (attrKey === 'for' || attrKey === 'des') ? attrKey : 'auto';
+  }
+  closeQuickAttrPopover();
+  renderApp();
+}
+function quickToggleWeaponAttr(wIdx, target = 'hit') {
+  const c = currentChar();
+  const w = c?.weapons?.[wIdx];
+  if (!c || !w) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const r = computeWeaponRoll(w, c, calc);
+  if (target === 'dmg') {
+    const cur = r.dmgAttrKey || r.attrKey || 'for';
+    w.dmgAttr = cur === 'des' ? 'for' : 'des';
+  } else {
+    const cur = r.attrKey || 'for';
+    w.attr = cur === 'des' ? 'for' : 'des';
+  }
+  closeQuickAttrPopover();
+  renderApp();
+}
+function setWeaponQuickAttr(wIdx, target, attrKey) {
+  const c = currentChar();
+  const w = c?.weapons?.[wIdx];
+  if (!w) return;
+  if (target === 'dmg') w.dmgAttr = (!attrKey || attrKey === 'same') ? 'same' : attrKey;
+  else w.attr = (!attrKey || attrKey === 'auto') ? 'auto' : attrKey;
+  closeQuickAttrPopover();
+  renderApp();
+}
+function openQuickAttrPopover(ev, kind, idx) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  const existing = document.getElementById('quickAttrPopover');
+  if (existing && existing.dataset.key === `${kind}:${idx}`) { closeQuickAttrPopover(); return; }
+  closeQuickAttrPopover();
+  const c = currentChar();
+  if (!c) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  let curVal = '';
+  let resetLabel = '↺ Padrão';
+  let resetAttr = 'default';
+  let titleTxt = 'Atributo';
+  let onPick = (ak) => '';
+  if (kind === 'skill') {
+    const skDef = SKILLS_DEF[idx];
+    if (!skDef) return;
+    curVal = c.skillAttrOverrides?.[skDef.name] || '';
+    resetLabel = `↺ Padrão (${skDef.attr.toUpperCase()})`;
+    resetAttr = 'default';
+    titleTxt = skDef.name;
+    onPick = (ak) => `setSkillAttrOverride(${idx}, '${ak}')`;
+  } else if (kind === 'weaponHit') {
+    const w = c.weapons?.[idx];
+    if (!w) return;
+    curVal = w.attr || 'auto';
+    resetLabel = '↺ Auto (FOR/DES)';
+    resetAttr = 'auto';
+    titleTxt = `${w.name} — Acerto`;
+    onPick = (ak) => `setWeaponQuickAttr(${idx}, 'hit', '${ak}')`;
+  } else if (kind === 'weaponDmg') {
+    const w = c.weapons?.[idx];
+    if (!w) return;
+    curVal = w.dmgAttr || 'same';
+    resetLabel = '↺ = Acerto';
+    resetAttr = 'same';
+    titleTxt = `${w.name} — Dano`;
+    onPick = (ak) => `setWeaponQuickAttr(${idx}, 'dmg', '${ak}')`;
+  }
+  const pop = document.createElement('div');
+  pop.id = 'quickAttrPopover';
+  pop.className = 'quick-attr-popover';
+  pop.dataset.key = `${kind}:${idx}`;
+  pop.innerHTML = `
+    <div class="qap-head"><span>${esc(titleTxt)}</span><button class="small" style="padding:0 5px;" onclick="closeQuickAttrPopover()">✕</button></div>
+    <div class="qap-grid">
+      ${ATTRS.map(a => {
+        const mod = calc.attrs[a.key]?.mod ?? 0;
+        const active = curVal === a.key;
+        return `<button class="small ${active ? 'primary' : ''}" onclick="${onPick(a.key)}">${a.short} <span>${fmtSign(mod)}</span></button>`;
+      }).join('')}
+    </div>
+    <button class="small" style="width:100%; margin-top:5px;" onclick="${onPick(resetAttr)}">${esc(resetLabel)}</button>
+  `;
+  document.body.appendChild(pop);
+  const rect = ev?.currentTarget?.getBoundingClientRect?.() || { left: 16, bottom: 80, top: 60 };
+  const vw = window.innerWidth || 1024;
+  const vh = window.innerHeight || 768;
+  const pw = Math.min(230, vw - 16);
+  pop.style.width = `${pw}px`;
+  const left = clamp(rect.left, 8, Math.max(8, vw - pw - 8));
+  const estH = 145;
+  const top = (rect.bottom + estH > vh - 8 && rect.top > estH + 8) ? (rect.top - estH - 4) : Math.min(vh - estH - 8, rect.bottom + 4);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${Math.max(8, top)}px`;
+  setTimeout(() => {
+    const onDocClick = (e) => {
+      if (!pop.contains(e.target)) { closeQuickAttrPopover(); document.removeEventListener('click', onDocClick); }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { closeQuickAttrPopover(); document.removeEventListener('keydown', onKey); }
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKey);
+  }, 0);
+}
+function rollWeaponManejoD10(idx) {
+  const c = currentChar();
+  const w = c?.weapons?.[idx];
+  if (!w) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const r = computeWeaponRoll(w, c, calc);
+  rollExpression(`${w.name} — Manejo (+1d10)`, `1d20${fmtSign(r.hitBonus)}+1d10`);
+}
+function useTrainingQuickAction(action) {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  if (action === 'controle_temp') {
+    const gained = rollExpression('Controle de Energia (2ª) — PE Temp', '1d4+1', 'normal') || 2;
+    c.peTemp = (parseInt(c.peTemp || 0, 10) || 0) + gained;
+    renderApp();
+    showNoticeToast('PE Temporários!', `+${gained} PE temp (Controle de Energia).`, 'success');
+  } else if (action === 'controle_round') {
+    const rec = Math.floor(calc.maestria / 2);
+    c.peCur = clamp((c.peCur || 0) + rec, 0, calc.peMax);
+    renderApp();
+    showNoticeToast('Controle de Energia!', `+${rec} PE recuperado(s) no início da rodada.`, 'success');
+  } else if (action === 'vigor_round') {
+    const rec = Math.floor(calc.maestria / 2);
+    c.peCur = clamp((c.peCur || 0) + rec, 0, calc.peMax);
+    renderApp();
+    showNoticeToast('Potencial Físico!', `+${rec} Vigor recuperado(s) no início da rodada.`, 'success');
+  }
+}
+
+// ---------------- UNIVERSAL SKILL PICKER MODAL (v2.9) ----------------
+let skillPickerState = null;
+
+function openSkillPickerModal(opts = {}) {
+  const c = currentChar();
+  if (!c) return;
+  skillPickerState = {
+    title: opts.title || 'Escolher / Melhorar Perícia',
+    desc: opts.desc || 'Selecione as perícias desejadas.',
+    mode: opts.mode || 'upgrade', // 'maestria' | 'especialista' | 'upgrade' | 'any'
+    count: Math.max(1, parseInt(opts.count || 1, 10) || 1),
+    allowedSkills: Array.isArray(opts.allowedSkills) ? opts.allowedSkills : null,
+    excludeSkills: Array.isArray(opts.excludeSkills) ? opts.excludeSkills : [],
+    allowDefer: opts.allowDefer !== false,
+    pendingId: opts.pendingId || null,
+    picked: [],
+    search: '',
+    onApply: typeof opts.onApply === 'function' ? opts.onApply : null,
+    onReturnCancel: typeof opts.onReturnCancel === 'function' ? opts.onReturnCancel : null
+  };
+  renderSkillPickerModal();
+}
+
+function getEligiblePickerSkills(c, st) {
+  return SKILLS_DEF.filter(sd => {
+    if (st.allowedSkills && !st.allowedSkills.includes(sd.name)) return false;
+    if (st.excludeSkills && st.excludeSkills.includes(sd.name)) return false;
+    const cur = c.skills?.[sd.name] || 'none';
+    if (st.mode === 'maestria') return cur === 'none';
+    if (st.mode === 'especialista') return cur === 'maestria' && !sd.noEspec;
+    if (st.mode === 'upgrade') return cur === 'none' || (cur === 'maestria' && !sd.noEspec);
+    return true;
+  });
+}
+
+function toggleSkillPickerChoice(skName) {
+  if (!skillPickerState) return;
+  const pos = skillPickerState.picked.indexOf(skName);
+  if (pos >= 0) skillPickerState.picked.splice(pos, 1);
+  else if (skillPickerState.picked.length < skillPickerState.count) skillPickerState.picked.push(skName);
+  else if (skillPickerState.count === 1) skillPickerState.picked = [skName];
+  renderSkillPickerModal();
+}
+
+function cancelSkillPickerModal() {
+  const cb = skillPickerState?.onReturnCancel;
+  skillPickerState = null;
+  if (cb) cb();
+  else closeOverlay();
+}
+
+function deferSkillPickerModal() {
+  const c = currentChar();
+  const st = skillPickerState;
+  if (c && st) {
+    c.pendingLevelClaims = Array.isArray(c.pendingLevelClaims) ? c.pendingLevelClaims : [];
+    const pid = st.pendingId || ('skp_' + Date.now());
+    if (!c.pendingLevelClaims.some(x => x && x.id === pid)) {
+      c.pendingLevelClaims.push({
+        id: pid,
+        level: c.level || 1,
+        kind: 'skillGrant',
+        mode: st.mode,
+        count: st.count,
+        allowedSkills: st.allowedSkills,
+        excludeSkills: st.excludeSkills,
+        title: st.title,
+        desc: st.desc,
+        targetTab: 'pericias'
+      });
+    }
+    saveCharacters();
+  }
+  skillPickerState = null;
+  closeOverlay();
+  renderApp();
+  showNoticeToast('Salvo em Perícias!', 'Você pode concluir esta escolha pelo alerta 🔔 na aba Perícias.', 'info');
+}
+
+function confirmSkillPickerModal() {
+  const c = currentChar();
+  const st = skillPickerState;
+  if (!c || !st) return;
+  if (st.picked.length < st.count) {
+    showNoticeToast('Seleção incompleta', `Escolha ${st.count} perícia(s) antes de confirmar.`, 'info');
+    return;
+  }
+  c.skills = c.skills || {};
+  if (st.mode !== 'any') {
+    st.picked.forEach(skName => {
+      const sd = SKILLS_DEF.find(s => s.name === skName);
+      const cur = c.skills[skName] || 'none';
+      if (st.mode === 'maestria') c.skills[skName] = cur === 'especialista' ? 'especialista' : 'maestria';
+      else if (st.mode === 'especialista') { if (!sd?.noEspec) c.skills[skName] = 'especialista'; }
+      else if (st.mode === 'upgrade') {
+        if (cur === 'none') c.skills[skName] = 'maestria';
+        else if (cur === 'maestria' && !sd?.noEspec) c.skills[skName] = 'especialista';
+      }
+    });
+  }
+  const cb = st.onApply;
+  const pickedCopy = [...st.picked];
+  const pid = st.pendingId;
+  skillPickerState = null;
+  if (pid) _removePendingById(c, pid);
+  if (cb) {
+    cb(pickedCopy);
+    return;
+  }
+  saveCharacters();
+  closeOverlay();
+  renderApp();
+  showNoticeToast('Perícia(s) atualizada(s)!', pickedCopy.join(', '), 'success');
+}
+
+function renderSkillPickerModal() {
+  const c = currentChar();
+  const st = skillPickerState;
+  if (!c || !st) return;
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const eligible = getEligiblePickerSkills(c, st);
+  const q = normalizePt(st.search || '');
+  const filtered = eligible.filter(sd => !q || normalizePt(sd.name).includes(q));
+  const modeLabel = st.mode === 'especialista' ? 'Evoluir para Especialista (E)' : st.mode === 'maestria' ? 'Nova Maestria (T)' : st.mode === 'upgrade' ? 'Aprender (T) ou Evoluir (E)' : 'Selecionar';
+  const done = st.picked.length >= st.count;
+  openOverlay(`
+    <div class="overlay-view" style="max-width:720px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>🎯 ${esc(st.title)}</h2>
+        <button class="small" onclick="cancelSkillPickerModal()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">${esc(st.desc)}</p>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+          <span class="pill cyan">${esc(modeLabel)}</span>
+          <span class="pill ${done ? 'green' : 'gold'}">Selecionadas: ${st.picked.length} / ${st.count}</span>
+          <input type="text" style="flex:1 1 180px;" placeholder="Filtrar perícia..." value="${esc(st.search)}" oninput="skillPickerState.search=this.value; renderSkillPickerModal();" />
+        </div>
+        <div class="skill-chip-grid">
+          ${filtered.map(sd => {
+            const cur = c.skills?.[sd.name] || 'none';
+            const sel = st.picked.includes(sd.name);
+            const stLbl = cur === 'especialista' ? 'E' : cur === 'maestria' ? 'T' : '—';
+            const tot = calc.skills?.[sd.name]?.total ?? 0;
+            return `<button type="button" class="skill-chip ${sel ? 'selected' : ''}" onclick="toggleSkillPickerChoice('${escAttr(sd.name)}')">
+              <span class="sc-badge ${cur}">${stLbl}</span>
+              <span class="sc-name">${esc(sd.editableName ? (c.customSkillNames?.[sd.slotKey] || sd.name) : sd.name)}</span>
+              <span class="small-text">${sd.attr.toUpperCase()} ${fmtSign(tot)}</span>
+            </button>`;
+          }).join('') || '<div class="muted">Nenhuma perícia elegível encontrada.</div>'}
+        </div>
+        <div class="overlay-footer">
+          <button onclick="cancelSkillPickerModal()">Cancelar</button>
+          ${st.allowDefer ? `<button class="gold" onclick="deferSkillPickerModal()">⏳ Pegar depois</button>` : ''}
+          <button class="primary" ${done ? '' : 'disabled'} onclick="confirmSkillPickerModal()">Confirmar (${st.picked.length}/${st.count}) ✓</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
 function renderPagePericias(c, calc) {
   return `
     <div class="card">
-      <div class="card-title">
+      <div class="card-title" style="flex-wrap:wrap; gap:6px;">
         <span>Todas as Perícias (28 Perícias da Ficha v2.0)</span>
-        <span class="small-text">Modificador + ⌊Nível/2⌋ (+${calc.halfLevel}) + Maestria (+${calc.maestria}) + Especialista (+${Math.floor(calc.maestria / 2)})</span>
+        <div class="btn-pair">
+          <button class="small gold" onclick="openSkillPickerModal({ title: 'Aprender / Melhorar Perícia', desc: 'Escolha uma perícia para ganhar Maestria (T) ou evoluir para Especialista (E).', mode: 'upgrade', count: 1, allowDefer: false })">🎯 Aprender / Melhorar</button>
+          <span class="small-text">Mod + ⌊Nív/2⌋ (+${calc.halfLevel}) + T (+${calc.maestria}) + E (+${Math.floor(calc.maestria / 2)})</span>
+        </div>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; align-items:center;">
         <span class="pill crimson">Especialização: ${esc(calc.specDef.fixedSkills.join(', '))} (${esc(calc.specDef.skillChoicesHint)})</span>
@@ -2066,6 +2712,7 @@ function renderPageTecnica(c, calc) {
   ` : '';
 
   return `
+    ${renderSharedSyncBanner(c, 'Perfil Amaldiçoado')}
     <div class="grid-2" style="margin-bottom:14px;">
       <div class="card">
         <div class="card-title" style="flex-wrap:wrap; gap:6px;">
@@ -2247,6 +2894,7 @@ function renderPageInventario(c, calc) {
   const hasShield = c.shield?.id && c.shield.id !== 'nenhum';
 
   return `
+    ${renderSharedSyncBanner(c, 'Inventário & Arsenal')}
     <div class="grid-2" style="margin-bottom:14px;">
       <div class="card">
         <div class="card-title">Uniforme &amp; Escudo (CA, RD, Mov. e Penalidade automáticos)</div>
@@ -2433,31 +3081,82 @@ function renderPageShikigamis(c, calc) {
   const list = c.shikigamis || [];
   const inFieldCount = list.filter(s => s && s.inField).length;
   const maxActive = calc.ctrlMaxActive || 1;
+  const maxTotal = calc.shikiLimits?.maxTotal || maxActive;
   const cr = ensureCR(c);
   const hasReserva = calc.invocPeMax > 0;
   const reservaCur = hasReserva ? (cr.invocPeCur ?? calc.invocPeMax) : 0;
   const maxGr = calc.maxAllowedGrade || '4º Grau';
+  const mm = calc.maldicaoManip || { active: false, extraInvocSlots: 0, extractedTechs: [] };
+  const extTechs = Array.isArray(mm.extractedTechs) ? mm.extractedTechs : [];
+
+  const maldicaoPanelHtml = mm.active ? `
+    <div class="card maldicao-card" style="margin-bottom:14px;">
+      <div class="card-title" style="flex-wrap:wrap; gap:6px;">
+        <span>🌑 Manipulação de Maldições <span class="pill gold">Enciclopédia pp. 114–118</span></span>
+        <div class="btn-pair">
+          <button class="small primary" onclick="addCapturedCurse()">+ Capturar Maldição (2× PV Base)</button>
+          <button class="small" onclick="toggleMaldicaoMode(false)" title="Ocultar painel">Desativar Modo</button>
+        </div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
+        <span class="prop-chip-wrap" style="gap:4px;">
+          <span class="small-text"><b>Trocar Hab. Técnica → +1 Máx. Invocações:</b></span>
+          <button class="small" onclick="stepMaldicaoExtraSlots(-1)" ${mm.extraInvocSlots <= 0 ? 'disabled' : ''}>-</button>
+          <span class="pill gold">+${mm.extraInvocSlots}</span>
+          <button class="small gold" onclick="stepMaldicaoExtraSlots(1)">+</button>
+        </span>
+        <span class="pill cyan">Estoque: ${list.length}/${maxTotal}</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:${extTechs.length ? '8px' : '0'};">
+        <button class="small cyan" onclick="openMaldicaoEmergencialModal()">🌀 Invocação Emergencial</button>
+        <button class="small gold" onclick="openMaldicaoBatchSummonModal('explosiva')">⚡ Invocação Explosiva (até ${1 + Math.floor(calc.maestria / 2)})</button>
+        <button class="small cyan" onclick="openMaldicaoBatchSummonModal('rapida')">💨 Invocação Rápida (até ${maxActive})</button>
+        <button class="small crimson" onclick="openUzumakiModal()">🌑 Técnica Máxima: Uzumaki</button>
+      </div>
+      ${extTechs.length ? `
+        <div style="padding-top:8px; border-top:1px solid var(--border-subtle);">
+          <div class="small-text" style="font-weight:800; margin-bottom:4px;">✨ Técnicas Extraídas via Uzumaki (1 uso único):</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${extTechs.map((et, ei) => `
+              <span class="prop-chip-wrap" style="gap:4px;">
+                <span class="pill ${et.used ? '' : 'gold'}">${esc(et.name)} <span class="small-text">(${esc(et.sourceCurse)} • ${esc(et.grade)})</span></span>
+                ${!et.used ? `<button class="small primary" style="padding:1px 6px;" onclick="useUzumakiExtractedTech(${ei})">Usar</button>` : '<span class="small-text">Usada</span>'}
+                <button class="small danger" style="padding:1px 5px;" onclick="removeUzumakiExtractedTech(${ei})">✕</button>
+              </span>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+      <div class="small-text" style="margin-top:6px;">Maldições capturadas mantêm <b>Atributos, CA e Movimento</b> originais e têm o <b>bônus fixo de PV por Grau dobrado</b> (+10/+20/+30/+40/+60). Ações comuns viram Complexas; mais rápidas viram Simples.</div>
+    </div>
+  ` : '';
+
   return `
+    ${renderSharedSyncBanner(c, 'Invocações')}
     <div class="card" style="margin-bottom:14px;">
       <div class="card-title">
         <span>Invocações (${list.length})</span>
         <div class="btn-pair">
+          ${!mm.active ? `<button class="small" onclick="toggleMaldicaoMode(true)" title="Ativar adaptações de Manipulação de Maldições (Geto)">🌑 Modo Maldições</button>` : ''}
           <button class="small cyan" onclick="openCatalogModal('shikigamiPresets')">+ Do Livro</button>
           <button class="small primary" onclick="openShikigamiScreen(null)">+ Criar Invocação</button>
         </div>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:7px;">
         <span class="pill ${inFieldCount <= maxActive ? 'green' : 'gold'}">Em Campo: ${inFieldCount}/${maxActive}</span>
+        ${mm.active ? `<span class="pill cyan">Estoque: ${list.length}/${maxTotal}</span>` : ''}
         ${calc.effectiveCtrlLv > 0 ? `<span class="pill cyan" title="Nível efetivo de Controlador: ${calc.effectiveCtrlLv}">Grau Máx. Ref.: ${esc(maxGr)}</span>` : ''}
         ${hasReserva ? `<span class="pill gold">Reserva p/ Invocar: ${reservaCur}/${calc.invocPeMax} PE</span>` : ''}
       </div>
       <p class="small-text" style="margin:0;">Automação total (LB pp. 274–292): ao subir o <b>Grau</b>, atributos, PV, CA, bônus de características, <b>dados das ações</b>, <b>CD dos TRs</b> e <b>2×Mod no Grau Especial</b> atualizam automaticamente!</p>
     </div>
+    ${maldicaoPanelHtml}
     <div class="shiki-grid">
       ${list.map((sh, idx) => {
         const sc = computeShikigami(sh, calc);
         const acts = sh.actionsList || [];
         const feats = sh.featuresList || [];
+        const curseSkills = Array.isArray(sh.curseTechniqueSkills) ? sh.curseTechniqueSkills : [];
         const bonusSummary = [];
         if (sc.combat.dice) bonusSummary.push(`${fmtSign(sc.combat.dice)} Dado(s)`);
         if (sc.combat.dmg) bonusSummary.push(`${fmtSign(sc.combat.dmg)} Dano`);
@@ -2472,9 +3171,10 @@ function renderPageShikigamis(c, calc) {
             <div class="card-title">
               <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
                 <span>${esc(sh.name || `Invocação ${idx + 1}`)}</span>
-                <span class="pill">${esc(sh.kind || 'Shikigami')}</span>
+                <span class="pill ${sh.isCapturedCurse ? 'crimson' : ''}">${sh.isCapturedCurse ? 'Maldição Capt.' : esc(sh.kind || 'Shikigami')}</span>
                 <span class="pill">${esc(sc.size)}</span>
                 <span class="pill gold">${sc.cost} PE</span>
+                ${mm.active || sh.isCapturedCurse ? `<span class="pill crimson" title="Dano caso sacrificada no Uzumaki">Uzumaki: ${esc(sc.uzumakiDice)}</span>` : ''}
                 ${sh.inField ? '<span class="pill green">Em Campo</span>' : ''}
                 ${sh.wasDissipatedAtZero ? '<span class="pill red" title="Caiu a 0 PV: próxima invocação retorna com ½ PV máx. até descanso">½ PV</span>' : ''}
               </div>
@@ -2489,11 +3189,13 @@ function renderPageShikigamis(c, calc) {
             </div>
 
             <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:8px;">
-              <span class="pill ${sc.spentPts === sc.ptsBudget ? 'green' : sc.spentPts < sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (LB p. 276): mín. 6, máx. ${sc.maxAttrRef}">Pts Atrib.: ${sc.spentPts}/${sc.ptsBudget} • Máx ${sc.maxAttrRef}</span>
-              ${sc.spentPts !== sc.ptsBudget ? `<button class="small gold" onclick="autoDistributeShiki(${idx})" title="Distribuir pontos automaticamente para ${esc(sc.grade)}">⚡ Auto</button>` : ''}
+              ${!sc.preserveStats ? `<span class="pill ${sc.spentPts === sc.ptsBudget ? 'green' : sc.spentPts < sc.ptsBudget ? 'cyan' : 'gold'}" title="Referência do grau (LB p. 276): mín. 6, máx. ${sc.maxAttrRef}">Pts Atrib.: ${sc.spentPts}/${sc.ptsBudget} • Máx ${sc.maxAttrRef}</span>` : `<span class="pill gold" title="Atributos originais da maldição preservados (p. 118)">Atrib. Preservados</span>`}
+              ${!sc.preserveStats && sc.spentPts !== sc.ptsBudget ? `<button class="small gold" onclick="autoDistributeShiki(${idx})" title="Distribuir pontos automaticamente para ${esc(sc.grade)}">⚡ Auto</button>` : ''}
               <span class="pill ${sc.usedSlots <= sc.baseSlots + sc.maxExtraSlots ? 'cyan' : 'gold'}" title="Ações e características base (${sc.baseSlots}) + extras permitidas (${sc.maxExtraSlots})">Slots: ${sc.usedSlots}/${sc.baseSlots}+${sc.maxExtraSlots}</span>
               <button class="small ${sh.autoScaleActions !== false ? 'cyan' : ''}" onclick="toggleShikiAutoScale(${idx})" title="Escalar dados das ações automaticamente pelas tabelas do Livro Básico conforme o grau">Escala Auto: ${sh.autoScaleActions !== false ? 'ON' : 'OFF'}</button>
               <button class="small ${sh.autoSlotCost ? 'gold' : ''}" onclick="toggleShikiAutoSlotCost(${idx})" title="Calcular custo extra de PE automaticamente pelos slots acima da base">Custo Slots: ${sh.autoSlotCost ? `Auto (+${sc.autoExtraCost})` : 'Manual'}</button>
+              <button class="small ${sh.isCapturedCurse ? 'crimson' : ''}" onclick="toggleShikiFlag(${idx}, 'isCapturedCurse')" title="Maldição Capturada: dobra o bônus fixo de PV do grau (Enciclopédia p. 118)">${sh.isCapturedCurse ? '✓ Maldição (2× PV)' : 'Maldição Capt.'}</button>
+              ${sh.isCapturedCurse || mm.active ? `<button class="small ${sh.preserveStats ? 'gold' : ''}" onclick="toggleShikiFlag(${idx}, 'preserveStats')" title="Preserva atributos, CA e movimento originais da maldição inimiga">Preservar Stats ${sh.preserveStats ? '✓' : 'Off'}</button>` : ''}
               ${calc.shikiMods?.melhorias?.length ? `<button class="small ${sh.melhoriaActive !== false ? 'success' : ''}" onclick="toggleShikiFlag(${idx}, 'melhoriaActive')">Melhoria ${sh.melhoriaActive !== false ? '✓' : 'Off'}</button>` : ''}
               ${calc.shikiMods?.concentrarPoder ? `<button class="small ${sh.concentrarActive !== false ? 'gold' : ''}" onclick="toggleShikiFlag(${idx}, 'concentrarActive')">Concentrar ${sh.concentrarActive !== false ? '✓' : 'Off'}</button>` : ''}
               ${(c.specAbilities || []).some(sa => sa && sa.name === 'Invocações Econômicas') ? `<button class="small ${sh.isEconomica ? 'cyan' : ''}" onclick="setShikiSpecialFlag(${idx}, 'isEconomica', ${!sh.isEconomica})">Econ. -2</button>` : ''}
@@ -2502,8 +3204,32 @@ function renderPageShikigamis(c, calc) {
 
             <div class="grid-2" style="margin-bottom:8px;">
               <div class="field"><label>Nome</label><input type="text" value="${esc(sh.name)}" oninput="setShikiFieldLive(${idx}, 'name', this.value)" /></div>
-              <div class="field"><label>Grau ${sh.intermediary ? `• ${esc(sh.intermediary)}` : ''}</label><select onchange="setShikiField(${idx}, 'grade', this.value)">${Object.keys(SHIKI_GRADES).map(g => `<option ${sh.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+              <div class="field"><label>Grau ${sh.intermediary ? `• ${esc(sh.intermediary)}` : ''}${sh.isCapturedCurse ? ` • PV Base ×2 (+${sc.pvBaseUsed})` : ''}</label><select onchange="setShikiField(${idx}, 'grade', this.value)">${Object.keys(SHIKI_GRADES).map(g => `<option ${sh.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
             </div>
+            ${sc.preserveStats ? `
+              <div class="grid-2" style="margin-bottom:8px; gap:6px;">
+                <div class="field"><label>CA Base Preservada (opcional)</label><input type="number" placeholder="Auto" value="${sh.customCa ?? ''}" onchange="setShikiField(${idx}, 'customCa', this.value === '' ? null : (+this.value||10))" /></div>
+                <div class="field"><label>Movimento Base Preservado (m)</label><input type="number" step="1.5" placeholder="Auto" value="${sh.customMov ?? ''}" onchange="setShikiField(${idx}, 'customMov', this.value === '' ? null : Math.max(0,+this.value||0))" /></div>
+              </div>
+            ` : ''}
+            ${sh.isCapturedCurse ? `
+              <div class="item-box" style="margin-bottom:8px; border-color:rgba(225,29,72,0.35);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                  <strong style="font-size:0.8rem;">Técnica Própria da Maldição ${sc.gIdx >= 3 ? '<span class="pill gold">Extraível no Uzumaki</span>' : ''}</strong>
+                  <button class="small cyan" onclick="addCurseTechSkill(${idx})">+ Habilidade</button>
+                </div>
+                <input type="text" placeholder="Nome da técnica própria (opcional)" value="${esc(sh.curseTechniqueName || '')}" oninput="setShikiFieldLive(${idx}, 'curseTechniqueName', this.value)" style="margin-bottom:5px;" />
+                ${curseSkills.map((cs, csi) => `
+                  <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-top:4px;">
+                    <input type="text" style="flex:1 1 130px; font-size:0.78rem;" value="${esc(cs.name || '')}" placeholder="Habilidade" oninput="setCurseTechSkillField(${idx}, ${csi}, 'name', this.value)" />
+                    <input type="number" min="0" style="width:54px; font-size:0.78rem;" value="${cs.cost || 0}" title="Custo em PE" onchange="setCurseTechSkillField(${idx}, ${csi}, 'cost', Math.max(0,+this.value||0))" />
+                    <span class="small-text">PE</span>
+                    <button class="small primary" onclick="useCurseTechSkill(${idx}, ${csi})">Usar</button>
+                    <button class="small danger" onclick="removeCurseTechSkill(${idx}, ${csi})">✕</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
 
             <div class="grid-4" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:10px;">
               <div class="q-stat" style="padding:7px;">
@@ -2649,26 +3375,566 @@ function renderPageShikigamis(c, calc) {
   `;
 }
 
-// ---------------- PAGE 7: TREINAMENTOS ----------------
-function renderPageTreinamentos(c) {
-  return `
-    <div class="card" style="margin-bottom:14px;">
-      <div class="card-title">Treinamentos de Interlúdio (11 Trilhas do Livro v2.0)</div>
-      <p class="small-text" style="margin:0 0 8px;">Marque as etapas concluídas — movimento, dano desarmado, PV, PE, Vigor, Dados de Vida, perícias, CA, limites e aptidões atualizam automaticamente na ficha!</p>
-      <div class="grid-3" style="gap:6px;">
-        <div class="field"><label>Alvo: Manejo de Arma</label><select onchange="setTrainingTarget('manejoArma', this.value)"><option value="">—</option>${(c.weapons || []).map(w => `<option value="${esc(w.name)}" ${c.originChoices?.trainingTargets?.manejoArma === w.name ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>Alvo: Treino de Perícia</label><select onchange="setTrainingTarget('pericia', this.value)"><option value="">—</option>${SKILLS_DEF.map(sk => `<option value="${esc(sk.name)}" ${c.originChoices?.trainingTargets?.pericia === sk.name ? 'selected' : ''}>${esc(sk.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>Alvo: Compreensão (Aptidão)</label><select onchange="setTrainingTarget('compreensaoApt', this.value)"><option value="">—</option>${[['energia','Energia'],['controle','Controle'],['barreira','Barreira'],['dominio','Domínio'],['reversa','Reversa']].map(([k,l]) => `<option value="${k}" ${c.originChoices?.trainingTargets?.compreensaoApt === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+// ---------------- MANIPULAÇÃO DE MALDIÇÕES HANDLERS (Enciclopédia pp. 114–118) ----------------
+function toggleMaldicaoMode(on) {
+  const c = currentChar();
+  c.originChoices = c.originChoices || {};
+  c.originChoices.maldicaoModeOverride = on ? true : false;
+  renderApp();
+  showNoticeToast(on ? 'Modo Manipulação de Maldições ativo!' : 'Modo ocultado', on ? 'Painel de captura, invocação rápida/emergencial/explosiva e Uzumaki habilitados.' : 'Você pode reativar a qualquer momento na aba Invocações.', 'info');
+}
+function stepMaldicaoExtraSlots(delta) {
+  const c = currentChar();
+  c.originChoices = c.originChoices || {};
+  c.originChoices.maldicaoExtraInvocSlots = Math.max(0, (parseInt(c.originChoices.maldicaoExtraInvocSlots || 0, 10) || 0) + delta);
+  renderApp();
+}
+function addCapturedCurse() {
+  const c = currentChar();
+  c.shikigamis = Array.isArray(c.shikigamis) ? c.shikigamis : [];
+  c.shikigamis.push({
+    id: 'sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    name: `Maldição Capturada ${c.shikigamis.length + 1}`,
+    kind: 'Maldição',
+    grade: '4º Grau',
+    intermediary: 'Ação Comum → Complexa • Rápida → Simples',
+    isCapturedCurse: true,
+    preserveStats: true,
+    customCa: 12,
+    customMov: 9,
+    curseTechniqueName: '',
+    curseTechniqueSkills: [],
+    attrs: { for: 10, des: 10, con: 10, int: 6, sab: 8, car: 6 },
+    caAttr: 'des', movAttr: 'des',
+    pvBonus: 0, caBonus: 0, movBonus: 0, rdBonus: 0, extraCost: 0,
+    autoScaleActions: true, autoSlotCost: false,
+    pvCur: null, inField: false, skills: [], actionsList: [], featuresList: [], actions: ''
+  });
+  renderApp();
+  showNoticeToast('Maldição Capturada!', 'Modo adaptado ativo: PV Base ×2 e Atributos/CA/Movimento preservados.', 'success');
+}
+function addCurseTechSkill(shIdx) {
+  const sh = currentChar()?.shikigamis?.[shIdx];
+  if (!sh) return;
+  sh.curseTechniqueSkills = Array.isArray(sh.curseTechniqueSkills) ? sh.curseTechniqueSkills : [];
+  sh.curseTechniqueSkills.push({ name: 'Habilidade da Maldição', cost: 2, desc: '' });
+  renderApp();
+}
+function setCurseTechSkillField(shIdx, skIdx, field, val) {
+  const sk = currentChar()?.shikigamis?.[shIdx]?.curseTechniqueSkills?.[skIdx];
+  if (!sk) return;
+  sk[field] = val;
+  saveCharacters();
+}
+function removeCurseTechSkill(shIdx, skIdx) {
+  const arr = currentChar()?.shikigamis?.[shIdx]?.curseTechniqueSkills;
+  if (!arr) return;
+  arr.splice(skIdx, 1);
+  renderApp();
+}
+function useCurseTechSkill(shIdx, skIdx) {
+  const c = currentChar();
+  const sh = c?.shikigamis?.[shIdx];
+  const sk = sh?.curseTechniqueSkills?.[skIdx];
+  if (!sh || !sk) return;
+  const cost = Math.max(0, parseInt(sk.cost || 0, 10) || 0);
+  c.peCur = Math.max(0, (c.peCur || 0) - cost);
+  renderApp();
+  showNoticeToast(`Técnica de ${sh.name}!`, `${sk.name} usada (-${cost} PE).`, 'success');
+}
+function openMaldicaoEmergencialModal() {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const list = c.shikigamis || [];
+  if (!list.length) { showNoticeToast('Estoque vazio', 'Capture ou adicione pelo menos uma maldição primeiro.', 'info'); return; }
+  openOverlay(`
+    <div class="overlay-view" style="max-width:600px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>🌀 Invocação Emergencial (Reação)</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">Pague <b>½ do custo em PE</b> de uma maldição para bloquear um ataque/dano. Reduz o dano em <b>5 × custo pago</b>! Depois escolha recolher ou pagar a outra metade para manter em campo.</p>
+        <div class="catalog-list-flow">
+          ${list.map((sh, i) => {
+            const sc = computeShikigami(sh, calc);
+            const halfCost = Math.max(1, Math.ceil(sc.cost / 2));
+            const red = halfCost * 5;
+            return `<div class="item-box" style="margin:0;">
+              <div class="item-top">
+                <div><b>${esc(sh.name)}</b> <span class="pill cyan">${esc(sc.grade)}</span> <span class="pill gold">½ custo: ${halfCost} PE</span> <span class="pill green">-${red} dano</span></div>
+                <div class="btn-pair">
+                  <button class="small cyan" onclick="execMaldicaoEmergencial(${i}, false)">Bloquear &amp; Recolher (-${halfCost} PE)</button>
+                  <button class="small primary" onclick="execMaldicaoEmergencial(${i}, true)">Manter em Campo (-${sc.cost} PE)</button>
+                </div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
       </div>
     </div>
-    <div class="trainings-grid">
-      ${TRAININGS.map(tr => {
-        const states = c.trainings?.[tr.id] || [false, false, false, false, false];
-        return `<div class="card"><div class="card-title">${esc(tr.name)}</div>${tr.steps.map((st, idx) => {
-          const checked = !!states[idx];
-          return `<div class="step-row ${checked ? 'checked' : ''}" onclick="toggleTraining('${tr.id}', ${idx})"><input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleTraining('${tr.id}', ${idx})" /><div><div style="font-size:0.79rem; font-weight:700;">${esc(st.label)}</div><div class="small-text">${esc(st.desc)}</div></div></div>`;
-        }).join('')}</div>`;
+  `);
+}
+function execMaldicaoEmergencial(idx, keepInField) {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const sh = c.shikigamis?.[idx];
+  if (!sh) return;
+  const sc = computeShikigami(sh, calc);
+  const halfCost = Math.max(1, Math.ceil(sc.cost / 2));
+  const paid = keepInField ? sc.cost : halfCost;
+  const red = halfCost * 5;
+  c.peCur = Math.max(0, (c.peCur || 0) - paid);
+  sh.inField = !!keepInField;
+  if (keepInField && (sh.pvCur === null || sh.pvCur === undefined)) sh.pvCur = sc.pvMax;
+  closeOverlay();
+  renderApp();
+  showNoticeToast('Invocação Emergencial!', `${sh.name} reduziu o dano em ${red} (-${paid} PE${keepInField ? ', mantida em campo' : ', recolhida'}).`, 'success');
+}
+function openMaldicaoBatchSummonModal(mode) {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const list = c.shikigamis || [];
+  if (!list.length) { showNoticeToast('Estoque vazio', 'Capture ou adicione maldições primeiro.', 'info'); return; }
+  const isExp = mode === 'explosiva';
+  const maxPick = isExp ? (1 + Math.floor(calc.maestria / 2)) : (calc.ctrlMaxActive || 1);
+  openOverlay(`
+    <div class="overlay-view" style="max-width:620px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>${isExp ? '⚡ Invocação Explosiva (Ação Completa)' : '💨 Invocação Rápida (Ação Comum — 9m)'}</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">Selecione até <b>${maxPick}</b> maldição(ões) para invocar simultaneamente pagando a soma dos custos${isExp ? ' (cada uma já realiza 1 Ação Complexa imediata!)' : ''}:</p>
+        <div class="catalog-list-flow">
+          ${list.map((sh, i) => {
+            const sc = computeShikigami(sh, calc);
+            return `<label class="item-box" style="margin:0; display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" class="mald-batch-chk" data-idx="${i}" data-cost="${sc.cost}" onchange="updateMaldicaoBatchPreview(${maxPick})" />
+              <div style="flex:1;"><b>${esc(sh.name)}</b> <span class="pill cyan">${esc(sc.grade)}</span> <span class="pill gold">${sc.cost} PE</span> ${sh.inField ? '<span class="pill green">Já em campo</span>' : ''}</div>
+            </label>`;
+          }).join('')}
+        </div>
+        <div id="maldBatchPreview" class="pill cyan" style="margin-top:10px;">Selecionadas: 0/${maxPick} • Custo total: 0 PE</div>
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="primary" onclick="execMaldicaoBatchSummon('${mode}', ${maxPick})">Invocar Selecionadas ✓</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+function updateMaldicaoBatchPreview(maxPick) {
+  const chks = Array.from(document.querySelectorAll('.mald-batch-chk:checked'));
+  const totalCost = chks.reduce((a, el) => a + (parseInt(el.dataset.cost || '0', 10) || 0), 0);
+  const prev = document.getElementById('maldBatchPreview');
+  if (prev) {
+    prev.className = `pill ${chks.length > maxPick ? 'crimson' : 'cyan'}`;
+    prev.textContent = `Selecionadas: ${chks.length}/${maxPick} • Custo total: ${totalCost} PE`;
+  }
+}
+function execMaldicaoBatchSummon(mode, maxPick) {
+  const chks = Array.from(document.querySelectorAll('.mald-batch-chk:checked'));
+  if (!chks.length) { showNoticeToast('Nada selecionado', 'Marque ao menos uma maldição.', 'info'); return; }
+  if (chks.length > maxPick) { showNoticeToast('Limite excedido', `Selecione no máximo ${maxPick} maldição(ões).`, 'error'); return; }
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  let totalCost = 0;
+  const names = [];
+  chks.forEach(el => {
+    const sh = c.shikigamis?.[parseInt(el.dataset.idx, 10)];
+    if (!sh) return;
+    const sc = computeShikigami(sh, calc);
+    totalCost += sc.cost;
+    sh.inField = true;
+    if (sh.pvCur === null || sh.pvCur === undefined) sh.pvCur = sc.pvMax;
+    names.push(sh.name);
+  });
+  c.peCur = Math.max(0, (c.peCur || 0) - totalCost);
+  closeOverlay();
+  renderApp();
+  showNoticeToast(mode === 'explosiva' ? 'Invocação Explosiva!' : 'Invocação Rápida!', `${names.join(', ')} em campo (-${totalCost} PE).`, 'success');
+}
+function openUzumakiModal() {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const list = c.shikigamis || [];
+  if (!list.length) { showNoticeToast('Estoque vazio', 'Você precisa de maldições no estoque para sacrificar no Uzumaki.', 'info'); return; }
+  openOverlay(`
+    <div class="overlay-view" style="max-width:680px; margin:0 auto;">
+      <div class="overlay-header">
+        <h2>🌑 Técnica Máxima: Uzumaki</h2>
+        <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="small-text" style="margin-top:0;">Ação Completa • Alcance 36m • TR Reflexos (½ dano). Selecione as maldições a <b>sacrificar</b>. Maldições de <b>1º Grau ou Especial</b> com técnica própria têm sua técnica extraída para <b>1 uso único</b>! (2d12 / 4d12 / 6d12 / 8d12 / 10d12).</p>
+        <div class="catalog-list-flow">
+          ${list.map((sh, i) => {
+            const sc = computeShikigami(sh, calc);
+            return `<label class="item-box" style="margin:0; display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" class="uzumaki-chk" data-idx="${i}" data-dice="${esc(sc.uzumakiDice)}" onchange="updateUzumakiPreview()" />
+              <div style="flex:1;">
+                <b>${esc(sh.name)}</b>
+                <span class="pill cyan">${esc(sc.grade)}</span>
+                <span class="pill crimson">+${esc(sc.uzumakiDice)}</span>
+                ${sc.uzumakiCanExtractTech ? `<span class="pill gold">✨ Extrai: ${esc(sh.curseTechniqueName || sh.curseTechniqueSkills?.[0]?.name || 'Técnica')}</span>` : ''}
+              </div>
+            </label>`;
+          }).join('')}
+        </div>
+        <div id="uzumakiPreview" class="detected-strip" style="margin-top:10px;">
+          <b>0 maldição(ões) • Dano total: 0</b>
+        </div>
+        <div class="overlay-footer">
+          <button onclick="closeOverlay()">Cancelar</button>
+          <button class="crimson" onclick="execUzumaki()">🌑 Disparar Uzumaki (Rolar &amp; Sacrificar)</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+function _sumUzumakiDice(diceList) {
+  let totalD12 = 0;
+  diceList.forEach(d => {
+    const m = String(d || '').match(/(\d+)d12/i);
+    if (m) totalD12 += parseInt(m[1], 10);
+  });
+  return totalD12;
+}
+function updateUzumakiPreview() {
+  const chks = Array.from(document.querySelectorAll('.uzumaki-chk:checked'));
+  const totalD12 = _sumUzumakiDice(chks.map(el => el.dataset.dice));
+  const box = document.getElementById('uzumakiPreview');
+  if (box) box.innerHTML = `<b>${chks.length} maldição(ões) selecionada(s) • Dano total: <span style="color:var(--text-crimson);">${totalD12 ? totalD12 + 'd12' : '0'}</span></b>`;
+}
+function execUzumaki(explicitIndices = null) {
+  const c = currentChar();
+  const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
+  const indices = Array.isArray(explicitIndices)
+    ? explicitIndices.slice().sort((a, b) => b - a)
+    : Array.from(document.querySelectorAll('.uzumaki-chk:checked')).map(el => parseInt(el.dataset.idx, 10)).sort((a, b) => b - a);
+  if (!indices.length) { showNoticeToast('Selecione maldições', 'Marque pelo menos uma maldição para sacrificar.', 'info'); return; }
+  const diceList = [];
+  const extracted = [];
+  const sacrificedNames = [];
+  c.originChoices = c.originChoices || {};
+  c.originChoices.uzumakiExtractedTechs = Array.isArray(c.originChoices.uzumakiExtractedTechs) ? c.originChoices.uzumakiExtractedTechs : [];
+  indices.forEach(idx => {
+    const sh = c.shikigamis?.[idx];
+    if (!sh) return;
+    const sc = computeShikigami(sh, calc);
+    diceList.push(sc.uzumakiDice);
+    sacrificedNames.push(sh.name);
+    if (sc.uzumakiCanExtractTech) {
+      const tName = (sh.curseTechniqueName || sh.curseTechniqueSkills?.[0]?.name || `Técnica de ${sh.name}`).trim();
+      const entry = {
+        id: 'uzu_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        name: tName,
+        sourceCurse: sh.name,
+        grade: sc.grade,
+        desc: `Técnica extraída de ${sh.name} (${sc.grade}) via Uzumaki — 1 uso único.`,
+        used: false
+      };
+      c.originChoices.uzumakiExtractedTechs.push(entry);
+      extracted.push(entry.name);
+    }
+    c.shikigamis.splice(idx, 1);
+  });
+  const totalD12 = _sumUzumakiDice(diceList);
+  const formula = totalD12 > 0 ? `${totalD12}d12` : '1d12';
+  const rolled = rollExpression(`Técnica Máxima: Uzumaki (${sacrificedNames.length} maldição(ões))`, formula, 'normal');
+  if (!Array.isArray(explicitIndices)) closeOverlay();
+  renderApp();
+  showNoticeToast('🌑 Uzumaki disparado!', `${formula} = ${rolled} • ${sacrificedNames.length} sacrificada(s)${extracted.length ? ` • Extraída(s): ${extracted.join(', ')}` : ''}.`, 'success');
+  return { formula, totalD12, rolled, sacrificed: sacrificedNames, extracted };
+}
+function useUzumakiExtractedTech(idx) {
+  const et = currentChar()?.originChoices?.uzumakiExtractedTechs?.[idx];
+  if (!et || et.used) return;
+  et.used = true;
+  renderApp();
+  showNoticeToast('Técnica Extraída utilizada!', `${et.name} (de ${et.sourceCurse}) foi consumida.`, 'info');
+}
+function removeUzumakiExtractedTech(idx) {
+  const arr = currentChar()?.originChoices?.uzumakiExtractedTechs;
+  if (!arr) return;
+  arr.splice(idx, 1);
+  renderApp();
+}
+
+// ---------------- PAGE 7: TREINAMENTOS (v2.9 COMPLETO & MULTI-INSTÂNCIA) ----------------
+function ensureTrainingInstances(c) {
+  c.originChoices = c.originChoices || {};
+  c.originChoices.trainingInstances = c.originChoices.trainingInstances || { manejo_arma: [], pericia: [] };
+  if (!Array.isArray(c.originChoices.trainingInstances.manejo_arma)) c.originChoices.trainingInstances.manejo_arma = [];
+  if (!Array.isArray(c.originChoices.trainingInstances.pericia)) c.originChoices.trainingInstances.pericia = [];
+  if (!c.originChoices.trainingInstances.manejo_arma.length) {
+    c.originChoices.trainingInstances.manejo_arma.push({
+      id: 'tma_0', weaponId: '', weaponName: '', steps: [false, false, false, false, false], freeCursedProp: ''
+    });
+  }
+  if (!c.originChoices.trainingInstances.pericia.length) {
+    c.originChoices.trainingInstances.pericia.push({
+      id: 'tper_0', skill: '', steps: [false, false, false, false, false]
+    });
+  }
+  return c.originChoices.trainingInstances;
+}
+function _syncLegacyTrainingBridge(c, kind) {
+  const ti = ensureTrainingInstances(c);
+  c.trainings = c.trainings || {};
+  c.originChoices.trainingTargets = c.originChoices.trainingTargets || {};
+  if (kind === 'manejo_arma') {
+    const first = ti.manejo_arma[0];
+    c.trainings.manejo_arma = first ? [...first.steps] : [false, false, false, false, false];
+    c.originChoices.trainingTargets.manejoArma = first ? (first.weaponName || first.weaponId || '') : '';
+  } else if (kind === 'pericia') {
+    const first = ti.pericia[0];
+    c.trainings.pericia = first ? [...first.steps] : [false, false, false, false, false];
+    c.originChoices.trainingTargets.pericia = first ? (first.skill || '') : '';
+  }
+}
+function addManejoInst() {
+  const c = currentChar();
+  const ti = ensureTrainingInstances(c);
+  ti.manejo_arma.push({ id: 'tma_' + Date.now(), weaponId: '', weaponName: '', steps: [false, false, false, false, false], freeCursedProp: '' });
+  renderApp();
+}
+function removeManejoInst(i) {
+  const c = currentChar();
+  const ti = ensureTrainingInstances(c);
+  if (ti.manejo_arma.length <= 1) { ti.manejo_arma[0] = { id: 'tma_0', weaponId: '', weaponName: '', steps: [false, false, false, false, false], freeCursedProp: '' }; }
+  else ti.manejo_arma.splice(i, 1);
+  _syncLegacyTrainingBridge(c, 'manejo_arma');
+  renderApp();
+}
+function setManejoInstWeapon(i, packed) {
+  const c = currentChar();
+  const ti = ensureTrainingInstances(c);
+  const inst = ti.manejo_arma[i];
+  if (!inst) return;
+  if (packed.startsWith('id:')) {
+    const wid = packed.slice(3);
+    const w = (c.weapons || []).find(wx => wx && wx.id === wid);
+    inst.weaponId = wid;
+    inst.weaponName = w ? w.name : '';
+  } else if (packed.startsWith('cat:')) {
+    const nm = packed.slice(4);
+    inst.weaponId = '';
+    inst.weaponName = nm;
+  } else {
+    inst.weaponId = '';
+    inst.weaponName = packed;
+  }
+  _syncLegacyTrainingBridge(c, 'manejo_arma');
+  renderApp();
+}
+function setManejoCustomName(i, val) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).manejo_arma[i];
+  if (!inst) return;
+  inst.weaponId = '';
+  inst.weaponName = val;
+  _syncLegacyTrainingBridge(c, 'manejo_arma');
+  saveCharacters();
+}
+function setManejoInstProp(i, prop) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).manejo_arma[i];
+  if (!inst) return;
+  inst.freeCursedProp = prop;
+  _syncLegacyTrainingBridge(c, 'manejo_arma');
+  renderApp();
+}
+function toggleManejoInstStep(i, sIdx) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).manejo_arma[i];
+  if (!inst) return;
+  inst.steps[sIdx] = !inst.steps[sIdx];
+  _syncLegacyTrainingBridge(c, 'manejo_arma');
+  mutateCharWithResourceSync(c, () => {}, true);
+}
+function addPericiaInst() {
+  const c = currentChar();
+  ensureTrainingInstances(c).pericia.push({ id: 'tper_' + Date.now(), skill: '', steps: [false, false, false, false, false] });
+  renderApp();
+}
+function removePericiaInst(i) {
+  const c = currentChar();
+  const ti = ensureTrainingInstances(c);
+  if (ti.pericia.length <= 1) ti.pericia[0] = { id: 'tper_0', skill: '', steps: [false, false, false, false, false] };
+  else ti.pericia.splice(i, 1);
+  _syncLegacyTrainingBridge(c, 'pericia');
+  renderApp();
+}
+function setPericiaInstSkill(i, skName) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).pericia[i];
+  if (!inst) return;
+  inst.skill = skName;
+  _syncLegacyTrainingBridge(c, 'pericia');
+  renderApp();
+}
+function togglePericiaInstStep(i, sIdx) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).pericia[i];
+  if (!inst) return;
+  inst.steps[sIdx] = !inst.steps[sIdx];
+  _syncLegacyTrainingBridge(c, 'pericia');
+  if (inst.steps[sIdx] && (sIdx === 0 || sIdx === 2) && !inst.skill && typeof openSkillPickerModal === 'function') {
+    saveCharacters();
+    openSkillPickerModal({
+      title: `Treino de Perícia (${sIdx === 0 ? '1ª' : '3ª'} Etapa)`,
+      desc: 'Escolha a perícia que receberá este treinamento (exceto Luta/Pontaria por regra padrão).',
+      mode: sIdx === 0 ? 'maestria' : 'especialista',
+      count: 1,
+      excludeSkills: ['Luta', 'Pontaria'],
+      allowDefer: false,
+      onApply: (picked) => {
+        if (picked[0]) {
+          inst.skill = picked[0];
+          _syncLegacyTrainingBridge(c, 'pericia');
+          renderApp();
+        }
+      }
+    });
+    return;
+  }
+  renderApp();
+}
+function pickPericiaInstViaModal(i) {
+  const c = currentChar();
+  const inst = ensureTrainingInstances(c).pericia[i];
+  if (!inst || typeof openSkillPickerModal !== 'function') return;
+  openSkillPickerModal({
+    title: 'Alvo: Treino de Perícia',
+    desc: 'Escolha a perícia para esta trilha de treinamento.',
+    mode: 'any',
+    count: 1,
+    allowDefer: false,
+    onApply: (picked) => {
+      if (picked[0]) {
+        inst.skill = picked[0];
+        _syncLegacyTrainingBridge(c, 'pericia');
+        renderApp();
+      }
+    }
+  });
+}
+
+function renderPageTreinamentos(c) {
+  const ti = ensureTrainingInstances(c);
+  const trManejoDef = TRAININGS.find(t => t.id === 'manejo_arma');
+  const trPericiaDef = TRAININGS.find(t => t.id === 'pericia');
+  const catWeapons = (window.CATALOG?.weapons || []).map(w => w.name).filter(Boolean);
+  const cursedPropNames = (typeof WEAPON_CURSED_PROPS !== 'undefined' ? WEAPON_CURSED_PROPS : []).map(p => p.name);
+  const compTarget = c.originChoices?.trainingTargets?.compreensaoApt || '';
+  const pfA = c.originChoices?.trainingTargets?.potFisicoA || 'for';
+  const pfB = c.originChoices?.trainingTargets?.potFisicoB || 'des';
+  const aptOpts = [['energia','Energia'],['controle','Controle e Leitura'],['barreira','Barreira'],['dominio','Domínio'],['reversa','Energia Reversa']];
+
+  const manejoCardHtml = `
+    <div class="card" style="border-color:rgba(6,182,212,0.4);">
+      <div class="card-title">
+        <span>Manejo de Arma <span class="pill cyan">${ti.manejo_arma.length} arma(s)</span></span>
+        <button class="small cyan" onclick="addManejoInst()">+ Treinar outra arma</button>
+      </div>
+      <div class="small-text" style="margin-bottom:8px;">LB p. 361 — pode ser repetido em armas diferentes! Se a arma ainda <b>não</b> tem Maestria, a 1ª etapa concede Maestria automaticamente.</div>
+      ${ti.manejo_arma.map((inst, ii) => {
+        const matchedW = (c.weapons || []).find(w => w && ((inst.weaponId && w.id === inst.weaponId) || (inst.weaponName && normalizePt(w.name) === normalizePt(inst.weaponName))));
+        const selVal = inst.weaponId && (c.weapons || []).some(w => w.id === inst.weaponId) ? `id:${inst.weaponId}` : (inst.weaponName ? `cat:${inst.weaponName}` : '');
+        return `<div class="item-box" style="margin-bottom:8px;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <select style="flex:1 1 180px;" onchange="setManejoInstWeapon(${ii}, this.value)">
+              <option value="">— Selecionar arma —</option>
+              <optgroup label="Armas da Ficha">
+                ${(c.weapons || []).map(w => `<option value="id:${esc(w.id)}" ${selVal === `id:${w.id}` ? 'selected' : ''}>${esc(w.name)}${w.hasMaestria === false ? ' (Sem M.)' : ''}</option>`).join('')}
+              </optgroup>
+              <optgroup label="Catálogo do Livro">
+                ${catWeapons.map(nm => `<option value="cat:${esc(nm)}" ${selVal === `cat:${nm}` ? 'selected' : ''}>${esc(nm)}</option>`).join('')}
+              </optgroup>
+            </select>
+            <input type="text" style="flex:1 1 130px; font-size:0.78rem;" placeholder="Ou nome livre..." value="${esc(inst.weaponName || '')}" oninput="setManejoCustomName(${ii}, this.value)" />
+            ${ti.manejo_arma.length > 1 ? `<button class="small danger" onclick="removeManejoInst(${ii})">✕</button>` : ''}
+          </div>
+          ${matchedW ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px;">
+            <span class="pill green">✓ Vinculada: ${esc(matchedW.name)}</span>
+            ${inst.steps[0] ? `<span class="pill cyan">${matchedW.hasMaestria === false ? 'Maestria concedida!' : '+1/+1 ativo'}</span>` : ''}
+            ${inst.steps[1] ? `<span class="pill gold">+1d10 na linha de Combate</span>` : ''}
+            ${inst.steps[2] ? `<span class="pill cyan">+1/+2 ativo</span>` : ''}
+            ${inst.steps[3] ? `<span class="pill gold">Crítico do grupo</span>` : ''}
+          </div>` : (inst.weaponName ? `<div class="small-text" style="color:var(--text-gold); margin-bottom:6px;">Aguardando arma "${esc(inst.weaponName)}" no Arsenal para aplicar buffs.</div>` : '')}
+          ${(trManejoDef?.steps || []).map((st, sIdx) => {
+            const checked = !!inst.steps[sIdx];
+            return `<div class="step-row ${checked ? 'checked' : ''}" onclick="toggleManejoInstStep(${ii}, ${sIdx})"><input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleManejoInstStep(${ii}, ${sIdx})" /><div><div style="font-size:0.79rem; font-weight:700;">${esc(st.label)}</div><div class="small-text">${esc(st.desc)}</div></div></div>`;
+          }).join('')}
+          ${inst.steps[4] ? `<div class="field" style="margin-top:6px;"><label>Propriedade Amaldiçoada Gratuita (Completo)</label><select onchange="setManejoInstProp(${ii}, this.value)"><option value="">— Escolher propriedade —</option>${cursedPropNames.map(pn => `<option value="${esc(pn)}" ${inst.freeCursedProp === pn ? 'selected' : ''}>${esc(pn)}</option>`).join('')}</select></div>` : ''}
+        </div>`;
       }).join('')}
+    </div>`;
+
+  const periciaCardHtml = `
+    <div class="card" style="border-color:rgba(245,158,11,0.4);">
+      <div class="card-title">
+        <span>Treino de Perícia <span class="pill gold">${ti.pericia.length} perícia(s)</span></span>
+        <button class="small gold" onclick="addPericiaInst()">+ Treinar outra perícia</button>
+      </div>
+      <div class="small-text" style="margin-bottom:8px;">LB p. 362 — pode ser repetido em perícias diferentes! (Não recomendado para Luta/Pontaria.)</div>
+      ${ti.pericia.map((inst, ii) => {
+        const isCombatSk = inst.skill === 'Luta' || inst.skill === 'Pontaria';
+        return `<div class="item-box" style="margin-bottom:8px;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <select style="flex:1 1 180px;" onchange="setPericiaInstSkill(${ii}, this.value)">
+              <option value="">— Escolher perícia —</option>
+              ${SKILLS_DEF.map(sk => `<option value="${esc(sk.name)}" ${inst.skill === sk.name ? 'selected' : ''}>${esc(sk.name)}</option>`).join('')}
+            </select>
+            <button class="small cyan" onclick="pickPericiaInstViaModal(${ii})">🎯 Pop-up</button>
+            ${ti.pericia.length > 1 ? `<button class="small danger" onclick="removePericiaInst(${ii})">✕</button>` : ''}
+          </div>
+          ${isCombatSk ? `<div class="small-text" style="color:var(--text-gold); margin-bottom:4px;">⚠️ Nota (LB p. 362): Treino de Perícia normalmente não se aplica a ${esc(inst.skill)}.</div>` : ''}
+          ${(trPericiaDef?.steps || []).map((st, sIdx) => {
+            const checked = !!inst.steps[sIdx];
+            return `<div class="step-row ${checked ? 'checked' : ''}" onclick="togglePericiaInstStep(${ii}, ${sIdx})"><input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); togglePericiaInstStep(${ii}, ${sIdx})" /><div><div style="font-size:0.79rem; font-weight:700;">${esc(st.label)}</div><div class="small-text">${esc(st.desc)}</div></div></div>`;
+          }).join('')}
+        </div>`;
+      }).join('')}
+    </div>`;
+
+  const otherCardsHtml = TRAININGS.filter(t => t.id !== 'manejo_arma' && t.id !== 'pericia').map(tr => {
+    const states = c.trainings?.[tr.id] || [false, false, false, false, false];
+    let extraControls = '';
+    if (tr.id === 'compreensao') {
+      extraControls = `<div class="field" style="margin-top:8px;">
+        <label>Aptidão do Treinamento Completo (+1 Nível)${states[4] && compTarget ? ' <span class="pill green">✓ Ativo</span>' : ''}</label>
+        <select onchange="setTrainingTarget('compreensaoApt', this.value)">
+          <option value="">— Escolher aptidão —</option>
+          ${aptOpts.map(([k, l]) => `<option value="${k}" ${compTarget === k ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
+      ${states[3] ? `<button class="small cyan" style="margin-top:6px;" onclick="openCatalogModal('aptitudes')">📖 Escolher Aptidão da 4ª Etapa</button>` : ''}`;
+    } else if (tr.id === 'potencial_fisico') {
+      extraControls = `${states[1] ? `<button class="small gold" style="margin-top:6px;" onclick="openCatalogModal('dadivas')">📖 Escolher Dádiva da 2ª Etapa (+1 slot)</button>` : ''}
+      ${states[3] ? `<div class="grid-2" style="gap:6px; margin-top:8px;">
+        <div class="field"><label>4ª Etapa: Atributo 1 (+1 supera lim.)</label><select onchange="setTrainingTarget('potFisicoA', this.value)">${[['for','FOR'],['des','DES'],['con','CON']].map(([k,l]) => `<option value="${k}" ${pfA === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label>4ª Etapa: Atributo 2 (+1 supera lim.)</label><select onchange="setTrainingTarget('potFisicoB', this.value)">${[['for','FOR'],['des','DES'],['con','CON']].map(([k,l]) => `<option value="${k}" ${pfB === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      </div>` : ''}`;
+    }
+    return `<div class="card"><div class="card-title">${esc(tr.name)}</div>${tr.steps.map((st, idx) => {
+      const checked = !!states[idx];
+      return `<div class="step-row ${checked ? 'checked' : ''}" onclick="toggleTraining('${tr.id}', ${idx})"><input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleTraining('${tr.id}', ${idx})" /><div><div style="font-size:0.79rem; font-weight:700;">${esc(st.label)}</div><div class="small-text">${esc(st.desc)}</div></div></div>`;
+    }).join('')}${extraControls}</div>`;
+  }).join('');
+
+  return `
+    ${renderSharedSyncBanner(c, 'Treinamentos')}
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title">Treinamentos de Interlúdio (11 Trilhas do Livro v2.0)</div>
+      <p class="small-text" style="margin:0;">Marque as etapas concluídas — movimento, dano desarmado, <b>PV/PE atuais e máximos</b>, Vigor, Dados de Vida, perícias, CA, limites, propriedades amaldiçoadas e aptidões atualizam automaticamente na ficha!</p>
+    </div>
+    <div class="trainings-grid">
+      ${manejoCardHtml}
+      ${periciaCardHtml}
+      ${otherCardsHtml}
     </div>
   `;
 }
@@ -2964,6 +4230,22 @@ function renderCatalogOverlay(scrollTop = false) {
   const filtered = filterCatalog(items);
   const techCats = Array.from(new Set((window.CATALOG?.techSkills || []).map(s => s.category).filter(Boolean))).sort();
 
+  const luPaused = (typeof luState !== 'undefined' && luState.open && luState.pausedForCatalog) ? luState.pausedForCatalog : null;
+  const luDone = luPaused ? (luPaused.picked >= luPaused.needed) : false;
+  const catCloseAction = luPaused ? `luResumeFromCatalog(${luDone ? 'true' : 'false'})` : 'closeOverlay()';
+  const catCloseLabel = luPaused
+    ? (luDone ? 'Concluir e Voltar ✓' : '← Voltar à Evolução')
+    : (catSessionAdded > 0 ? 'Concluir e Voltar ✓' : 'Voltar ✕');
+  const luBannerHtml = luPaused ? `
+    <div id="luCatalogBanner" class="lu-cat-banner ${luDone ? 'done' : ''}">
+      <div>
+        <b>${luDone ? '✓ Recompensa reivindicada' : '⬆️ Reivindicando recompensa de nível'}</b>
+        <span class="pill ${luDone ? 'green' : 'gold'}" style="margin-left:6px;">${luPaused.picked} / ${luPaused.needed}</span>
+        ${luPaused.pickedNames?.length ? `<span class="small-text" style="margin-left:6px;">(${esc(luPaused.pickedNames.slice(-3).join(', '))})</span>` : ''}
+      </div>
+      <button class="small ${luDone ? 'primary' : ''}" onclick="luResumeFromCatalog(${luDone ? 'true' : 'false'})">${luDone ? '✓ Voltar e Avançar Evolução' : '← Voltar à Evolução'}</button>
+    </div>` : '';
+
   openOverlay(`
     <div class="overlay-view">
       <div class="overlay-header">
@@ -2971,9 +4253,10 @@ function renderCatalogOverlay(scrollTop = false) {
           <h2>${esc(titleMap[catModalType] || 'Catálogo do Livro')}</h2>
           <span class="pill gold cat-session-pill" id="catSessionPill" style="display:${catSessionAdded > 0 ? 'inline-flex' : 'none'};">${catSessionAdded} adicionado(s)</span>
         </div>
-        <button class="small ${catSessionAdded > 0 ? 'primary' : ''}" onclick="closeOverlay()">${catSessionAdded > 0 ? 'Concluir e Voltar ✓' : 'Voltar ✕'}</button>
+        <button id="catHeaderCloseBtn" class="small ${catSessionAdded > 0 || luDone ? 'primary' : ''}" onclick="${catCloseAction}">${catCloseLabel}</button>
       </div>
       <div class="overlay-body">
+        ${luBannerHtml}
         <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
           <input type="text" style="flex:1 1 220px;" placeholder="Filtrar por nome, categoria ou descrição..." value="${esc(catSearch)}" oninput="catSearch=this.value; updateCatalogOverlayList()" />
           ${catModalType === 'techSkills' ? `
@@ -2998,7 +4281,7 @@ function renderCatalogOverlay(scrollTop = false) {
         <div class="catalog-list-flow" id="catalogOverlayList">
           ${buildCatalogListHtml(items, filtered, c, calc)}
         </div>
-        ${catModalType !== 'techniques' ? `<div class="overlay-footer"><button class="primary" onclick="closeOverlay()">Concluir e Voltar ✓</button></div>` : ''}
+        ${catModalType !== 'techniques' ? `<div class="overlay-footer"><button class="primary" onclick="${catCloseAction}">${catCloseLabel}</button></div>` : ''}
       </div>
     </div>
   `, { scrollTop });
@@ -3122,6 +4405,7 @@ function pickCatalogItem(idx) {
 
   const markAdded = (msg) => {
     catSessionAdded++;
+    if (typeof recordLevelUpCatalogPick === 'function') recordLevelUpCatalogPick(c, it.name, catModalType);
     saveCharacters();
     updateCatalogOverlayList();
     showNoticeToast('Adicionado!', msg || `${it.name} incluído na ficha.`, 'success');
@@ -3326,6 +4610,7 @@ function confirmCatalogChoice() {
     }
   }, true);
   catSessionAdded++;
+  if (typeof recordLevelUpCatalogPick === 'function') recordLevelUpCatalogPick(c, it.name, catModalType);
   saveCharacters();
   showNoticeToast('Adicionado!', `${it.name} aplicado na ficha.`, 'success');
   renderCatalogOverlay();
@@ -3993,7 +5278,8 @@ function openWeaponEditor(idx) {
           <div class="field"><label>Crítico Base</label><input type="number" id="cwCrit" value="${w.crit || 20}" /></div>
           <div class="field"><label>Tipo de Dano</label><input type="text" id="cwType" value="${esc(w.type || 'Cortante')}" /></div>
           <div class="field"><label>Grupo</label><input type="text" id="cwGroup" value="${esc(w.group || '-')}" /></div>
-          <div class="field"><label>Atributo de Ataque/Dano</label><select id="cwAttr"><option value="auto" ${(w.attr || 'auto') === 'auto' ? 'selected' : ''}>Auto (Melhor FOR/DES)</option>${ATTRS.map(a => `<option value="${a.key}" ${w.attr === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
+          <div class="field"><label>Atributo de Ataque (Acerto)</label><select id="cwAttr"><option value="auto" ${(w.attr || 'auto') === 'auto' ? 'selected' : ''}>Auto (Melhor FOR/DES)</option>${ATTRS.map(a => `<option value="${a.key}" ${w.attr === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
+          <div class="field"><label>Atributo do Dano (Bônus)</label><select id="cwDmgAttr"><option value="same" ${(w.dmgAttr || 'same') === 'same' ? 'selected' : ''}>= Igual ao Acerto</option>${ATTRS.map(a => `<option value="${a.key}" ${w.dmgAttr === a.key ? 'selected' : ''}>${a.name} (${a.short})</option>`).join('')}</select></div>
           <div class="field"><label>Perícia</label><select id="cwSkill"><option ${w.skill === 'Luta' ? 'selected' : ''}>Luta</option><option ${w.skill === 'Pontaria' ? 'selected' : ''}>Pontaria</option><option ${w.skill === 'Feitiçaria' ? 'selected' : ''}>Feitiçaria</option></select></div>
           <div class="field"><label>Propriedades (Texto, ex: A|F|L|M)</label><input type="text" id="cwProps" value="${esc(w.props || '-')}" /></div>
           <div class="field"><label>Bônus Acerto Extra (Manual)</label><input type="number" id="cwHit" value="${w.customBonusHit || 0}" /></div>
@@ -4003,6 +5289,7 @@ function openWeaponEditor(idx) {
         <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.84rem; margin-bottom:12px;">
           <label><input type="checkbox" id="cwMaestria" ${w.hasMaestria !== false ? 'checked' : ''} /> Possui Maestria com esta arma</label>
           <label><input type="checkbox" id="cwMaestriaDmg" ${w.addMaestriaToDmg ? 'checked' : ''} /> Somar Maestria no Dano (regra opcional)</label>
+          ${String(w.dmg || '').startsWith('Desarmado') ? `<label><input type="checkbox" id="cwUnarmedLiteral" ${c.unarmedLiteralRule ? 'checked' : ''} /> Usar regra literal p. 145 (1 + FOR em vez de 1d4 + mod)</label>` : ''}
         </div>
         <div class="item-box" style="margin-bottom:0; border-color:rgba(245,158,11,0.45);">
           <div class="field">
@@ -4037,6 +5324,7 @@ function saveWeaponEditor(idx, keepOpen = false) {
     type: (document.getElementById('cwType')?.value || 'Cortante').trim(),
     props: (document.getElementById('cwProps')?.value || '-').trim(),
     attr: document.getElementById('cwAttr')?.value || 'auto',
+    dmgAttr: document.getElementById('cwDmgAttr')?.value || 'same',
     skill: document.getElementById('cwSkill')?.value || 'Luta',
     ranged: cat.includes('Distância') || cat.includes('Arremesso'),
     customBonusHit: parseInt(document.getElementById('cwHit')?.value || '0', 10),
@@ -4049,6 +5337,8 @@ function saveWeaponEditor(idx, keepOpen = false) {
     equipped: prev.equipped !== undefined ? prev.equipped : true,
     spaces: prev.spaces ?? 1
   };
+  const litEl = document.getElementById('cwUnarmedLiteral');
+  if (litEl) currentChar().unarmedLiteralRule = !!litEl.checked;
   if (idx === null) currentChar().weapons.push(obj);
   else currentChar().weapons[idx] = obj;
   renderApp();
@@ -4412,6 +5702,12 @@ function openWizard(mode, targetFolderId = undefined) {
   wizState.techImportMode = wizState.techImportMode || 'upto';
   wizState.restringidoPlus = wizState.restringidoPlus || { for: 1, des: 0, con: 0 };
   wizState.derivadoCapUps = Array.isArray(wizState.derivadoCapUps) ? wizState.derivadoCapUps : [];
+  wizState.skillExtraSourceAttr = wizState.skillExtraSourceAttr === 'sab' ? 'sab' : 'int';
+  wizState.pickedRestrictedSkill = '';
+  wizState.pickedFreeSkills = [];
+  wizState.pickedClanMode = 'two';
+  wizState.pickedClanSkills = [];
+  wizState.deferSkills = false;
   if (wizState.method === 'pointbuy') {
     ATTRS.forEach(a => { wizState.attrs[a.key] = clamp(Math.round(+wizState.attrs[a.key] || 10), 8, 15); });
     if (getWizPointBuySpent() > POINT_BUY_BUDGET) {
@@ -4532,6 +5828,29 @@ function roll4d6DropLowest() {
   renderWizard();
 }
 
+function getWizSkillPlan(ws) {
+  ws = ws || wizState;
+  const spDef = SPECS[ws.spec] || SPECS['Especialista em Técnica'];
+  const fixed = Array.isArray(spDef.fixedSkills) ? [...spDef.fixedSkills] : [];
+  const restricted = (ws.spec === 'Lutador' || ws.spec === 'Especialista em Combate') ? ['Atletismo', 'Acrobacia'] : null;
+  const specFreeMap = { 'Lutador': 2, 'Especialista em Combate': 3, 'Especialista em Técnica': 3, 'Controlador': 2, 'Suporte': 3, 'Restringido': 4 };
+  const specFree = specFreeMap[ws.spec] ?? 2;
+  const totAttrs = {};
+  ATTRS.forEach(a => {
+    const base = parseInt(ws.attrs?.[a.key] || 10, 10) || 10;
+    const { bonus } = getWizOriginBonusAndCap(a.key);
+    const lvUp = ws.mode === 'lvplus' ? (parseInt(ws.levelAttrUps?.[a.key] || 0, 10) || 0) : 0;
+    totAttrs[a.key] = base + bonus + lvUp;
+  });
+  const srcAttr = ws.skillExtraSourceAttr === 'sab' ? 'sab' : 'int';
+  const attrBonus = Math.max(0, calcMod(totAttrs[srcAttr] || 10));
+  const totalFree = specFree + attrBonus;
+  const blocked = ws.spec === 'Restringido' ? ['Feitiçaria'] : [];
+  const clanDef = ws.origin === 'Herdado' ? (CLANS[ws.clan] || null) : null;
+  const clanPool = Array.isArray(clanDef?.skills) ? clanDef.skills : [];
+  return { fixed, restricted, specFree, srcAttr, attrBonus, totAttrs, totalFree, blocked, clanDef, clanPool };
+}
+
 function buildCharacterFromWizard(assignFullResources = true) {
   const lv = wizState.mode === 'lvplus' ? clamp(wizState.level, 2, 20) : 1;
   const ch = createDefaultCharacter({
@@ -4556,8 +5875,39 @@ function buildCharacterFromWizard(assignFullResources = true) {
   ch.originChoices.pick2 = { ...wizState.pick2 };
   ch.originChoices.restringidoPlus = { ...wizState.restringidoPlus };
   ch.originChoices.derivadoCapUps = wizState.origin === 'Derivado' ? [...(wizState.derivadoCapUps || [])] : [];
+  const spPlan = getWizSkillPlan(wizState);
+  ch.skillExtraSourceAttr = spPlan.srcAttr;
   ch.skills = {};
-  SPECS[wizState.spec].fixedSkills.forEach(sk => { ch.skills[sk] = 'maestria'; });
+  spPlan.fixed.forEach(sk => { ch.skills[sk] = 'maestria'; });
+  if (spPlan.restricted && wizState.pickedRestrictedSkill && spPlan.restricted.includes(wizState.pickedRestrictedSkill)) {
+    ch.skills[wizState.pickedRestrictedSkill] = 'maestria';
+  }
+  const cleanFree = (wizState.pickedFreeSkills || []).filter(sk => sk && !spPlan.fixed.includes(sk) && sk !== wizState.pickedRestrictedSkill && !spPlan.blocked.includes(sk));
+  cleanFree.slice(0, spPlan.totalFree).forEach(sk => { ch.skills[sk] = 'maestria'; });
+  if (spPlan.clanPool.length) {
+    ch.originChoices.clanSkillsMode = wizState.pickedClanMode === 'one' ? 'one' : 'two';
+    ch.originChoices.clanSkillsPicked = (wizState.pickedClanSkills || []).filter(sk => spPlan.clanPool.includes(sk));
+  }
+  const remFree = Math.max(0, spPlan.totalFree - Math.min(cleanFree.length, spPlan.totalFree))
+    + (spPlan.restricted && !wizState.pickedRestrictedSkill ? 1 : 0);
+  if (wizState.deferSkills || remFree > 0) {
+    ch.pendingLevelClaims = Array.isArray(ch.pendingLevelClaims) ? ch.pendingLevelClaims : [];
+    const already = Object.keys(ch.skills);
+    ch.pendingLevelClaims.push({
+      id: 'init_skills',
+      level: 1,
+      kind: 'initialSkills',
+      mode: 'maestria',
+      count: Math.max(1, remFree || spPlan.totalFree),
+      excludeSkills: Array.from(new Set([...already, ...spPlan.blocked])),
+      title: 'Perícias Iniciais Pendentes',
+      desc: `Escolha as ${Math.max(1, remFree || spPlan.totalFree)} perícia(s) inicial(is) restante(s) (${wizState.spec} + ${spPlan.srcAttr.toUpperCase()}).`,
+      targetTab: 'pericias'
+    });
+    ch.skillsInitialized = false;
+  } else {
+    ch.skillsInitialized = true;
+  }
   if (wizState.techMode === 'book' && wizState.selectedTechName && wizState.origin !== 'Restringido' && wizState.origin !== 'Sem Técnica') {
     const tDef = (window.CATALOG?.techniques || []).find(t => t && t.name === wizState.selectedTechName);
     if (tDef && typeof applyTechniqueTemplateToChar === 'function') {
@@ -4736,6 +6086,121 @@ function renderWizBaseAttrsBox() {
   `;
 }
 
+function setWizSkillAttr(attr) {
+  wizState.skillExtraSourceAttr = attr === 'sab' ? 'sab' : 'int';
+  const plan = getWizSkillPlan(wizState);
+  if (wizState.pickedFreeSkills.length > plan.totalFree) wizState.pickedFreeSkills = wizState.pickedFreeSkills.slice(0, plan.totalFree);
+  renderWizard();
+}
+function setWizRestrictedSkill(sk) {
+  wizState.pickedRestrictedSkill = sk;
+  wizState.pickedFreeSkills = (wizState.pickedFreeSkills || []).filter(x => x !== sk);
+  renderWizard();
+}
+function toggleWizFreeSkill(sk) {
+  const plan = getWizSkillPlan(wizState);
+  if (plan.fixed.includes(sk) || sk === wizState.pickedRestrictedSkill || plan.blocked.includes(sk)) return;
+  wizState.pickedFreeSkills = Array.isArray(wizState.pickedFreeSkills) ? wizState.pickedFreeSkills : [];
+  const pos = wizState.pickedFreeSkills.indexOf(sk);
+  if (pos >= 0) wizState.pickedFreeSkills.splice(pos, 1);
+  else if (wizState.pickedFreeSkills.length < plan.totalFree) wizState.pickedFreeSkills.push(sk);
+  renderWizard();
+}
+function setWizClanMode(mode) {
+  wizState.pickedClanMode = mode === 'one' ? 'one' : 'two';
+  wizState.pickedClanSkills = (wizState.pickedClanSkills || []).slice(0, wizState.pickedClanMode === 'one' ? 1 : 2);
+  renderWizard();
+}
+function toggleWizClanSkill(sk) {
+  const maxC = wizState.pickedClanMode === 'one' ? 1 : 2;
+  wizState.pickedClanSkills = Array.isArray(wizState.pickedClanSkills) ? wizState.pickedClanSkills : [];
+  const pos = wizState.pickedClanSkills.indexOf(sk);
+  if (pos >= 0) wizState.pickedClanSkills.splice(pos, 1);
+  else if (wizState.pickedClanSkills.length < maxC) wizState.pickedClanSkills.push(sk);
+  renderWizard();
+}
+function renderWizSkillsStep(ws, isPlus) {
+  const plan = getWizSkillPlan(ws);
+  const pickedFree = (ws.pickedFreeSkills || []).filter(sk => !plan.fixed.includes(sk) && sk !== ws.pickedRestrictedSkill && !plan.blocked.includes(sk));
+  const intMod = Math.max(0, calcMod(plan.totAttrs.int || 10));
+  const sabMod = Math.max(0, calcMod(plan.totAttrs.sab || 10));
+  const stepBar = isPlus
+    ? `<div class="wiz-step-bar">
+        <span class="wiz-step done" style="cursor:pointer;" onclick="setWizStep(1);">1. Nível &amp; Pontos ✓</span>
+        <span class="wiz-step done" style="cursor:pointer;" onclick="setWizStep(2);">2. Espec. &amp; Técnica ✓</span>
+        <span class="wiz-step active">3. Perícias Iniciais</span>
+      </div>`
+    : `<div class="wiz-step-bar">
+        <span class="wiz-step done" style="cursor:pointer;" onclick="setWizStep(1);">1. Dados &amp; Atributos ✓</span>
+        <span class="wiz-step active">2. Perícias Iniciais</span>
+      </div>`;
+  const restrictedHtml = plan.restricted ? `
+    <div class="item-box" style="margin-bottom:10px;">
+      <div class="small-text" style="font-weight:800; margin-bottom:6px;">Escolha Obrigatória da Especialização (1 opção):</div>
+      <div class="btn-pair">
+        ${plan.restricted.map(sk => `<button type="button" class="small ${ws.pickedRestrictedSkill === sk ? 'primary' : ''}" onclick="setWizRestrictedSkill('${escAttr(sk)}')">${ws.pickedRestrictedSkill === sk ? '✓ ' : ''}${esc(sk)}</button>`).join('')}
+      </div>
+    </div>` : '';
+  const clanHtml = plan.clanPool.length ? `
+    <div class="item-box" style="margin-bottom:10px; border-color:rgba(245,158,11,0.4);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+        <strong class="small-text">Bônus de Clã (${esc(ws.clan)})</strong>
+        <div class="btn-pair">
+          <button type="button" class="small ${ws.pickedClanMode !== 'one' ? 'gold' : ''}" onclick="setWizClanMode('two')">2 Maestrias</button>
+          <button type="button" class="small ${ws.pickedClanMode === 'one' ? 'gold' : ''}" onclick="setWizClanMode('one')">1 Especialista</button>
+        </div>
+      </div>
+      <div class="skill-chip-grid">
+        ${plan.clanPool.map(sk => {
+          const on = (ws.pickedClanSkills || []).includes(sk);
+          return `<button type="button" class="skill-chip ${on ? 'selected' : ''}" onclick="toggleWizClanSkill('${escAttr(sk)}')"><span class="sc-badge ${on ? 'maestria' : 'none'}">${on ? '✓' : '—'}</span><span class="sc-name">${esc(sk)}</span></button>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+  const freePool = SKILLS_DEF.filter(sd => !plan.fixed.includes(sd.name) && sd.name !== ws.pickedRestrictedSkill && !plan.blocked.includes(sd.name));
+  const rem = Math.max(0, plan.totalFree - pickedFree.length);
+  return `
+    ${stepBar}
+    <div class="item-box" style="margin-bottom:10px;">
+      <div class="small-text" style="font-weight:800; margin-bottom:6px;">Perícias Fixas de ${esc(ws.spec)} (já incluídas):</div>
+      <div style="display:flex; flex-wrap:wrap; gap:5px;">
+        ${plan.fixed.map(sk => `<span class="pill green">✓ ${esc(sk)}</span>`).join('')}
+      </div>
+    </div>
+    ${restrictedHtml}
+    <div class="item-box" style="margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <div>
+          <strong class="small-text">Perícias Livres (${plan.specFree} da espec. + ${plan.attrBonus} de ${plan.srcAttr.toUpperCase()})</strong>
+          <span class="pill ${rem === 0 ? 'green' : 'gold'}" style="margin-left:6px;">${pickedFree.length} / ${plan.totalFree}</span>
+        </div>
+        <div class="btn-pair">
+          <span class="small-text">Atrib. extra (p. 305):</span>
+          <button type="button" class="small ${plan.srcAttr === 'int' ? 'cyan' : ''}" onclick="setWizSkillAttr('int')">INT (+${intMod})</button>
+          <button type="button" class="small ${plan.srcAttr === 'sab' ? 'cyan' : ''}" onclick="setWizSkillAttr('sab')">SAB (+${sabMod})</button>
+        </div>
+      </div>
+      ${plan.blocked.length ? `<div class="small-text" style="color:var(--text-gold); margin-bottom:6px;">Restringido não recebe Maestria em: ${esc(plan.blocked.join(', '))}.</div>` : ''}
+      <div class="skill-chip-grid">
+        ${freePool.map(sd => {
+          const on = pickedFree.includes(sd.name);
+          return `<button type="button" class="skill-chip ${on ? 'selected' : ''}" onclick="toggleWizFreeSkill('${escAttr(sd.name)}')">
+            <span class="sc-badge ${on ? 'maestria' : 'none'}">${on ? 'T' : '—'}</span>
+            <span class="sc-name">${esc(sd.name)}</span>
+            <span class="small-text">${sd.attr.toUpperCase()}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>
+    ${clanHtml}
+    <div class="overlay-footer">
+      <button onclick="setWizStep(${isPlus ? 2 : 1})">← Voltar</button>
+      <button class="gold" onclick="finishWizard(true)">⏳ Escolher depois e Criar</button>
+      <button class="primary" onclick="finishWizard(false)">Criar Ficha ${isPlus ? `Nível ${ws.level}` : 'Nível 1'} ✓</button>
+    </div>
+  `;
+}
+
 function setWizStep(step) {
   wizState.step = step;
   renderWizard(true);
@@ -4757,10 +6222,16 @@ function renderWizard(scrollToTop = false) {
   `;
 
   let bodyHtml = '';
-  if (!isPlus) {
-    // 1-step Level 1 creation
+  if (!isPlus && wizState.step === 2) {
+    bodyHtml = `${modeTabsHtml}${renderWizSkillsStep(wizState, false)}`;
+  } else if (!isPlus) {
+    // Level 1 creation — Step 1
     bodyHtml = `
       ${modeTabsHtml}
+      <div class="wiz-step-bar">
+        <span class="wiz-step active">1. Dados, Atributos &amp; Técnica</span>
+        <span class="wiz-step" style="cursor:pointer;" onclick="setWizStep(2);">2. Perícias Iniciais</span>
+      </div>
       <div class="grid-2" style="margin-bottom:12px;">
         <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
         <div class="field"><label>Método de Atributos</label>
@@ -4774,7 +6245,7 @@ function renderWizard(scrollToTop = false) {
       ${renderWizBaseAttrsBox()}
       <div class="grid-2" style="margin-bottom:12px;">
         <div class="field"><label>Origem</label><select onchange="setWizOrigin(this.value)">${Object.keys(ORIGINS).map(o => `<option ${wizState.origin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-        <div class="field"><label>Especialização</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label>Especialização</label><select onchange="wizState.spec=this.value; wizState.pickedRestrictedSkill=''; wizState.pickedFreeSkills=[]; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       </div>
       ${renderWizTechniqueBox()}
       <div class="item-box" style="margin-bottom:12px;">
@@ -4783,7 +6254,8 @@ function renderWizard(scrollToTop = false) {
       </div>
       <div class="overlay-footer">
         <button onclick="closeOverlay()">Cancelar</button>
-        <button class="primary" onclick="finishWizard()">Criar Ficha Nível 1 ✓</button>
+        <button onclick="finishWizard(true)">Criar direto (perícias depois)</button>
+        <button class="primary" onclick="setWizStep(2)">Próximo: Perícias Iniciais →</button>
       </div>
     `;
   } else if (wizState.step === 1) {
@@ -4813,8 +6285,9 @@ function renderWizard(scrollToTop = false) {
     bodyHtml = `
       ${modeTabsHtml}
       <div class="wiz-step-bar">
-        <span class="wiz-step active">1. Nível &amp; Pontos de Atributo</span>
-        <span class="wiz-step">2. Especialização, Técnica &amp; Resumo</span>
+        <span class="wiz-step active">1. Nível &amp; Pontos</span>
+        <span class="wiz-step">2. Espec. &amp; Técnica</span>
+        <span class="wiz-step">3. Perícias Iniciais</span>
       </div>
       <div class="item-box" style="margin-bottom:12px;">
         <div class="grid-2" style="align-items:end; gap:12px;">
@@ -4863,10 +6336,10 @@ function renderWizard(scrollToTop = false) {
 
       <div class="overlay-footer">
         <button onclick="closeOverlay()">Cancelar</button>
-        <button class="gold" onclick="setWizStep(2);">Próximo: Especialização &amp; Resumo →</button>
+        <button class="gold" onclick="setWizStep(2);">Próximo: Especialização &amp; Técnica →</button>
       </div>
     `;
-  } else {
+  } else if (wizState.step === 2) {
     // Fichas Nível+ STEP 2: Identity, Spec, Technique & Live Preview Summary
     const previewChar = buildCharacterFromWizard(false);
     const previewCalc = computeSheet(previewChar);
@@ -4875,7 +6348,8 @@ function renderWizard(scrollToTop = false) {
       ${modeTabsHtml}
       <div class="wiz-step-bar">
         <span class="wiz-step done" style="cursor:pointer;" onclick="setWizStep(1);">1. Nível &amp; Pontos ✓</span>
-        <span class="wiz-step active">2. Especialização, Técnica &amp; Resumo</span>
+        <span class="wiz-step active">2. Espec. &amp; Técnica</span>
+        <span class="wiz-step" style="cursor:pointer;" onclick="setWizStep(3);">3. Perícias Iniciais</span>
       </div>
       <div class="grid-3" style="margin-bottom:12px;">
         <div class="field"><label>Nome do Personagem</label><input type="text" value="${esc(wizState.name)}" oninput="wizState.name=this.value" /></div>
@@ -4884,7 +6358,7 @@ function renderWizard(scrollToTop = false) {
             ${['4º Grau', '3º Grau', '2º Grau', '1º Grau', 'Grau Especial'].map(g => `<option ${previewChar.grade === g ? 'selected' : ''}>${g}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label>Especialização Principal</label><select onchange="wizState.spec=this.value; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label>Especialização Principal</label><select onchange="wizState.spec=this.value; wizState.pickedRestrictedSkill=''; wizState.pickedFreeSkills=[]; renderWizard();">${Object.keys(SPECS).map(s => `<option ${wizState.spec === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       </div>
       ${renderWizTechniqueBox()}
 
@@ -4906,9 +6380,11 @@ function renderWizard(scrollToTop = false) {
 
       <div class="overlay-footer">
         <button onclick="setWizStep(1);">← Voltar aos Atributos</button>
-        <button class="primary" onclick="finishWizard()">Criar Ficha Nível ${wizState.level} ✓</button>
+        <button class="gold" onclick="setWizStep(3);">Próximo: Perícias Iniciais →</button>
       </div>
     `;
+  } else {
+    bodyHtml = `${modeTabsHtml}${renderWizSkillsStep(wizState, true)}`;
   }
 
   openOverlay(`
@@ -4922,7 +6398,8 @@ function renderWizard(scrollToTop = false) {
   `, { scrollTop: !!scrollToTop });
 }
 
-function finishWizard() {
+function finishWizard(deferSkills = false) {
+  wizState.deferSkills = !!deferSkills;
   const ch = buildCharacterFromWizard(true);
   if (wizardTargetFolderId) ch.folderId = wizardTargetFolderId;
   wizardTargetFolderId = null;
@@ -5039,7 +6516,7 @@ function applyLevelChangeWithDelta(mutatorFn, toastTitle = '', openWizardOnGain 
       const diff = lv - (oldSpecs[sp] || 0);
       if (diff > 0) specGains[sp] = diff;
     });
-    const grants = computeLevelUpGrants(c, oldLv, newCalc.level, specGains, {});
+    const grants = computeLevelUpGrants(c, oldLv, newCalc.level, specGains, { oldSpecs });
     if (grants.length) openLevelUpWizard(grants, { fromLv: oldLv, toLv: newCalc.level });
   }
 }
@@ -5177,6 +6654,7 @@ function openMulticlassScreen() {
   `);
 }
 function addMulticlass(spName) {
+  closeOverlay();
   applyLevelChangeWithDelta((c) => {
     c.multiclass = Array.isArray(c.multiclass) ? c.multiclass : [];
     if (!c.primarySpecLevel) c.primarySpecLevel = Math.max(1, parseInt(c.level || 1, 10));
@@ -5189,8 +6667,7 @@ function addMulticlass(spName) {
     }
     const secSum = c.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
     c.level = c.primarySpecLevel + secSum;
-  }, `Multiclasse: ${spName}`);
-  closeOverlay();
+  }, `Multiclasse: ${spName}`, true);
 }
 function setMulticlassLevel(idx, v) {
   const c = currentChar();
@@ -5200,7 +6677,7 @@ function setMulticlassLevel(idx, v) {
     ch.multiclass[idx].level = Math.max(1, parseInt(v || 1, 10));
     const secSum = ch.multiclass.reduce((a, m) => a + Math.max(1, parseInt(m.level || 1, 10)), 0);
     ch.level = Math.max(1, parseInt(ch.primarySpecLevel || 1, 10)) + secSum;
-  }, `Nível atualizado (${spName})`);
+  }, `Nível atualizado (${spName})`, true);
 }
 function removeMulticlass(idx) {
   const c = currentChar();
@@ -5832,9 +7309,20 @@ function removeShikiItem(shIdx, kind, itemIdx) {
 }
 function toggleTraining(id, idx) {
   const c = currentChar();
-  c.trainings[id] = c.trainings[id] || [false, false, false, false, false];
-  c.trainings[id][idx] = !c.trainings[id][idx];
-  renderApp();
+  let turnedOn = false;
+  mutateCharWithResourceSync(c, () => {
+    c.trainings = c.trainings || {};
+    c.trainings[id] = Array.isArray(c.trainings[id]) ? c.trainings[id] : [false, false, false, false, false];
+    c.trainings[id][idx] = !c.trainings[id][idx];
+    turnedOn = !!c.trainings[id][idx];
+  }, true);
+  if (turnedOn && id === 'compreensao' && idx === 3) {
+    showNoticeToast('Compreensão (4ª Etapa)', 'Você ganhou 1 Aptidão à escolha — use o botão "Escolher Aptidão" abaixo do card!', 'info');
+  } else if (turnedOn && id === 'potencial_fisico' && idx === 1) {
+    showNoticeToast('Potencial Físico (2ª Etapa)', '+1 slot de Dádiva do Céu liberado!', 'success');
+  } else if (turnedOn && id === 'potencial_fisico' && idx === 3) {
+    showNoticeToast('Potencial Físico (4ª Etapa)', 'Escolha os 2 atributos físicos (+1 cada, superando o limite) abaixo do card!', 'info');
+  }
 }
 function addBlankVoto() {
   currentChar().votos.push({ id: 'v_' + Date.now(), name: 'Novo Voto de Restrição', type: 'Voto Próprio', status: 'Ativo', mode: 'extra', parties: 'Consigo mesmo', condition: '', benefit: '', penalty: '', effects: [{ type: 'none', value: 0, target: 'for' }] });
@@ -5929,7 +7417,7 @@ function longRest() {
   renderApp();
   showNoticeToast('Descanso Longo (8h)', `PV/PE/cargas cheios, invocações e auras restauradas e Integridade 100% (+${recInt})!`, 'success');
 }
-function switchCharacter(id) { currentId = id; viewMode = 'sheet'; renderApp(); }
+function switchCharacter(id) { activateCharacterById(id); }
 function duplicateCharacter() {
   const copy = JSON.parse(JSON.stringify(currentChar()));
   copy.id = 'char_' + Date.now(); copy.name += ' (Cópia)';
@@ -6733,28 +8221,38 @@ function getSharedNucleusBonuses(c) {
   });
   return { hasNucleosReforcados, immunities, doubleSkills };
 }
-function syncNucleusSharedState(src, doSave = true) {
-  const group = getLinkedNuclei(src);
-  if (group.length < 2) return;
-  const intCur = src.integridadeCur;
-  const intTemp = src.integridadeTemp || 0;
-  const soulCrit = src.soulCriticalEffect || 'none';
-  const sharedShikis = JSON.parse(JSON.stringify(Array.isArray(src.shikigamis) ? src.shikigamis : []));
-  const sharedExtras = Array.isArray(src.extraTechniques) ? JSON.parse(JSON.stringify(src.extraTechniques)) : [];
-  group.forEach(nuc => {
-    if (nuc.id === src.id) return;
-    nuc.integridadeCur = intCur;
-    nuc.integridadeTemp = intTemp;
-    nuc.soulCriticalEffect = soulCrit;
-    nuc.shikigamis = JSON.parse(JSON.stringify(sharedShikis));
-    if (src.nucleusGroup?.role === 'primary' && src.technique?.name) {
-      nuc.technique = nuc.technique || {};
-      nuc.technique.name = src.technique.name;
-      nuc.technique.basicDesc = src.technique.basicDesc || nuc.technique.basicDesc || '';
-      nuc.extraTechniques = JSON.parse(JSON.stringify(sharedExtras));
+function _mergeUniqueSharedAssets(dst, src) {
+  if (!dst || !src) return;
+  // Shikigamis
+  const shList = _cloneDeep(Array.isArray(dst.shikigamis) ? dst.shikigamis : []);
+  (src.shikigamis || []).forEach(s => {
+    if (!s) return;
+    if (!shList.some(m => m && normalizePt(m.name || '') === normalizePt(s.name || ''))) {
+      shList.push(_cloneDeep(s));
     }
   });
-  if (doSave) saveCharacters();
+  dst.shikigamis = shList;
+  // Inventory
+  const invList = _cloneDeep(Array.isArray(dst.inventory) ? dst.inventory : []);
+  (src.inventory || []).forEach(it => {
+    if (!it) return;
+    if (!invList.some(m => m && normalizePt(m.name || '') === normalizePt(it.name || ''))) {
+      invList.push(_cloneDeep(it));
+    }
+  });
+  dst.inventory = invList;
+  // Weapons (skip duplicate default unarmed)
+  const wList = _cloneDeep(Array.isArray(dst.weapons) ? dst.weapons : []);
+  (src.weapons || []).forEach(w => {
+    if (!w) return;
+    if (!wList.some(m => m && (m.id === w.id || normalizePt(m.name || '') === normalizePt(w.name || '')))) {
+      wList.push(_cloneDeep(w));
+    }
+  });
+  dst.weapons = wList;
+}
+function syncNucleusSharedState(src, doSave = true) {
+  propagateSharedGroupState(src, { bumpRev: true, doSave });
 }
 function ensureNucleusGroup(c) {
   c.nucleusGroup = c.nucleusGroup || { groupId: '', role: 'primary', label: 'Núcleo Primário', status: 'active' };
@@ -6784,18 +8282,15 @@ function createLinkedNucleus() {
   });
   nuc.folderId = src.folderId || null;
   nuc.nucleusGroup = { groupId: gid, role: 'secondary', label: `Núcleo ${idx}`, status: 'active' };
-  nuc.shikigamis = JSON.parse(JSON.stringify(src.shikigamis || []));
-  nuc.extraTechniques = JSON.parse(JSON.stringify(src.extraTechniques || []));
   const nucNorm = normalizeCharacter(nuc);
+  copySharedBlocks(src, nucNorm, 'nucleus');
   const nucCalc = computeSheet(nucNorm, getSharedNucleusBonuses(nucNorm));
   nucNorm.pvCur = nucCalc.pvMax;
   nucNorm.peCur = nucCalc.peMax;
-  nucNorm.integridadeCur = src.integridadeCur;
-  nucNorm.integridadeTemp = src.integridadeTemp || 0;
   characters.push(nucNorm);
-  saveCharacters();
+  propagateSharedGroupState(src, { bumpRev: true, doSave: true });
   renderApp();
-  showNoticeToast('Novo Núcleo criado!', `${nuc.name} (Nível ${secLv}) vinculado e compartilhando Técnica, Alma e Invocações.`, 'success');
+  showNoticeToast('Novo Núcleo criado!', `${nucNorm.name} (Nível ${secLv}) vinculado e compartilhando Técnica, Treinamentos, Inventário, Armas e Invocações.`, 'success');
 }
 function linkExistingAsNucleus(targetId) {
   if (!targetId) return;
@@ -6803,36 +8298,17 @@ function linkExistingAsNucleus(targetId) {
   const target = characters.find(ch => ch.id === targetId);
   if (!target || target.id === src.id) return;
   const gid = ensureNucleusGroup(src);
+  _mergeUniqueSharedAssets(src, target);
   target.nucleusGroup = { groupId: gid, role: 'secondary', label: target.name || 'Núcleo Secundário', status: 'active' };
-  target.integridadeCur = src.integridadeCur;
-  target.integridadeTemp = src.integridadeTemp || 0;
-  target.soulCriticalEffect = src.soulCriticalEffect || 'none';
-  if (src.technique?.name) {
-    target.technique = target.technique || {};
-    target.technique.name = src.technique.name;
-    target.technique.basicDesc = src.technique.basicDesc || target.technique.basicDesc || '';
-  }
-  const merged = JSON.parse(JSON.stringify(src.shikigamis || []));
-  const seen = new Set(merged.map(s => (s?.id || '') + '|' + normalizePt(s?.name || '')));
-  (target.shikigamis || []).forEach(s => {
-    if (!s) return;
-    const key = (s.id || '') + '|' + normalizePt(s.name || '');
-    if (!seen.has(key) && !merged.some(m => m && normalizePt(m.name || '') === normalizePt(s.name || ''))) {
-      merged.push(JSON.parse(JSON.stringify(s)));
-      seen.add(key);
-    }
-  });
-  src.shikigamis = merged;
-  syncNucleusSharedState(src, false);
-  saveCharacters();
+  propagateSharedGroupState(src, { bumpRev: true, doSave: true });
   renderApp();
-  showNoticeToast('Núcleo vinculado!', `${target.name} agora compartilha Alma, Técnica e Invocações com ${src.name}.`, 'success');
+  showNoticeToast('Núcleo vinculado!', `${target.name} agora compartilha 100% de Alma, Técnica, Treinamentos, Inventário, Armas e Invocações com ${src.name}.`, 'success');
 }
 function unlinkNucleus(targetId) {
   const target = characters.find(ch => ch.id === targetId);
   if (!target) return;
   target.nucleusGroup = { groupId: '', role: 'primary', label: 'Núcleo Primário', status: 'active' };
-  saveCharacters();
+  saveCharacters({ skipSync: true });
   renderApp();
   showNoticeToast('Núcleo desvinculado', `${target.name} voltou a ser uma ficha independente.`, 'info');
 }
@@ -6841,10 +8317,7 @@ function switchNucleus(targetId) {
   if (!targetId || targetId === src.id) return;
   const target = characters.find(ch => ch.id === targetId);
   if (!target) return;
-  syncNucleusSharedState(src, false);
-  currentId = targetId;
-  viewMode = 'sheet';
-  renderApp();
+  activateCharacterById(targetId);
   showNoticeToast('Núcleo Alternado!', `Ativo agora: ${target.name} (${target.spec} Nív ${target.level}).`, 'info');
 }
 function setNucleusStatus(id, status) {
@@ -9407,13 +10880,7 @@ function getSharedPuppetContext(c) {
   };
 }
 function syncPuppetSharedState(src, doSave = true) {
-  if (!src) return;
-  const info = getPuppetLinkInfo(src);
-  if (!info.master) return;
-  const pe = src.peCur;
-  if (info.master.id !== src.id) info.master.peCur = pe;
-  info.puppets.forEach(p => { if (p.id !== src.id) p.peCur = pe; });
-  if (doSave) saveCharacters();
+  propagateSharedGroupState(src, { bumpRev: true, doSave });
 }
 function openCreatePuppetModal() {
   const src = currentChar();
@@ -9424,7 +10891,7 @@ function openCreatePuppetModal() {
         <button class="small" onclick="closeOverlay()">Cancelar ✕</button>
       </div>
       <div class="overlay-body">
-        <p class="small-text" style="margin-top:0;">Cria uma ficha vinculada a <b>${esc(src.name)}</b> (Enciclopédia p. 108): compartilha <b>PE, Aptidões e visão mental (👁️)</b>, é imune a Veneno/Envenenado/Dano na Alma e não recebe efeitos de Medicina/refeições.</p>
+        <p class="small-text" style="margin-top:0;">Cria uma ficha vinculada a <b>${esc(src.name)}</b> (Enciclopédia p. 108): compartilha <b>100% de PE, Aptidões, Perfil Amaldiçoado, Treinamentos, Inventário, Armas, Uniforme, Escudo, Kits, Invocações e visão mental (👁️)</b>, é imune a Veneno/Envenenado/Dano na Alma e não recebe efeitos de Medicina/refeições.</p>
         <div class="grid-2" style="gap:8px; margin-bottom:10px;">
           <div class="field"><label>Nome do Fantoche</label><input type="text" id="pupName" value="Ultimate Mechamaru" /></div>
           <div class="field"><label>Nível</label><input type="number" min="1" max="20" id="pupLv" value="${src.level || 1}" /></div>
@@ -9434,7 +10901,7 @@ function openCreatePuppetModal() {
         <div class="grid-3" style="gap:6px; margin-bottom:10px;">
           ${ATTRS.map(a => `<div class="field"><label>${a.short}</label><input type="number" min="0" max="3" id="pupPick_${a.key}" value="${['for','con','des'].includes(a.key) ? 1 : 0}" /></div>`).join('')}
         </div>
-        <label style="display:inline-flex; gap:6px; align-items:center; font-size:0.84rem;"><input type="checkbox" id="pupImportTech" checked /> Importar Técnica "Manipulação de Fantoches" automaticamente</label>
+        <label style="display:inline-flex; gap:6px; align-items:center; font-size:0.84rem;"><input type="checkbox" id="pupImportTech" checked /> Importar Técnica "Manipulação de Fantoches" automaticamente (se ainda não houver)</label>
         <div class="overlay-footer">
           <button onclick="closeOverlay()">Cancelar</button>
           <button class="primary" onclick="submitCreatePuppetModal()">Criar &amp; Vincular Fantoche ✓</button>
@@ -9450,40 +10917,45 @@ function submitCreatePuppetModal() {
   const spec = document.getElementById('pupSpec')?.value || 'Especialista em Combate';
   const pick3 = {};
   ATTRS.forEach(a => { pick3[a.key] = clamp(parseInt(document.getElementById('pupPick_' + a.key)?.value || 0, 10), 0, 3); });
-  const pup = createDefaultCharacter({ name, level: lv, grade: getSuggestedGrade(lv), origin: 'Fantoche Definitivo', spec, techName: 'Manipulação de Fantoches' });
+  if (document.getElementById('pupImportTech')?.checked) {
+    const hasFantocheTech = normalizePt(src.technique?.name || '').includes('manipulacao de fantoches')
+      || (src.extraTechniques || []).some(t => normalizePt(t?.name || '').includes('manipulacao de fantoches'));
+    if (!hasFantocheTech) {
+      const tDef = (window.CATALOG?.techniques || []).find(t => normalizePt(t.name || '').includes('manipulacao de fantoches'));
+      if (tDef) applyTechniqueTemplateToChar(src, tDef, { mode: 'upto', targetTechId: 'primary' });
+    }
+  }
+  const pup = createDefaultCharacter({ name, level: lv, grade: getSuggestedGrade(lv), origin: 'Fantoche Definitivo', spec, techName: src.technique?.name || 'Manipulação de Fantoches' });
   pup.folderId = src.folderId || null;
   pup.originChoices.pick3 = pick3;
   pup.puppetLink = { masterId: src.id, role: 'puppet' };
-  pup.peCur = src.peCur;
-  if (document.getElementById('pupImportTech')?.checked) {
-    const tDef = (window.CATALOG?.techniques || []).find(t => normalizePt(t.name || '').includes('manipulacao de fantoches'));
-    if (tDef) applyTechniqueTemplateToChar(pup, tDef, { mode: 'upto', targetTechId: 'primary' });
-  }
   const norm = normalizeCharacter(pup);
+  copySharedBlocks(src, norm, 'puppet');
   const pCalc = computeSheet(norm, null, getSharedPuppetContext(norm));
   norm.pvCur = pCalc.pvMax;
-  norm.peCur = src.peCur;
   characters.push(norm);
-  saveCharacters();
+  propagateSharedGroupState(src, { bumpRev: true, doSave: true });
   closeOverlay();
   renderApp();
-  showNoticeToast('Fantoche criado!', `${norm.name} vinculado a ${src.name} (PE e Aptidões compartilhados).`, 'success');
+  showNoticeToast('Fantoche criado!', `${norm.name} vinculado a ${src.name} (Técnica, Treinamentos, Inventário, Arsenal, Invocações, PE e Aptidões 100% compartilhados).`, 'success');
 }
 function linkExistingPuppet(masterId) {
   const c = currentChar();
   const master = characters.find(x => x.id === masterId);
   if (!c || !master || c.id === master.id) return;
+  _mergeUniqueSharedAssets(master, c);
   c.puppetLink = { masterId: master.id, role: 'puppet' };
-  c.peCur = master.peCur;
-  saveCharacters();
+  propagateSharedGroupState(master, { bumpRev: true, doSave: true });
+  pullLatestSharedGroupState(c);
+  saveCharacters({ skipSync: true });
   renderApp();
-  showNoticeToast('Mestre vinculado!', `${c.name} agora compartilha PE, Aptidões e visão com ${master.name}.`, 'success');
+  showNoticeToast('Mestre vinculado!', `${c.name} agora compartilha 100% de Técnica, Treinamentos, Inventário, Arsenal, Invocações, PE e Aptidões com ${master.name}.`, 'success');
 }
 function unlinkPuppet() {
   const c = currentChar();
   if (!c) return;
   c.puppetLink = { masterId: '', role: '' };
-  saveCharacters();
+  saveCharacters({ skipSync: true });
   renderApp();
   showNoticeToast('Desvinculado', 'Fantoche voltou a ser uma ficha independente.', 'info');
 }
@@ -9491,10 +10963,7 @@ function switchPuppetSheet(id) {
   const src = currentChar();
   if (!id || id === src.id) return;
   if (!characters.some(x => x.id === id)) return;
-  syncPuppetSharedState(src, false);
-  currentId = id;
-  viewMode = 'sheet';
-  renderApp();
+  activateCharacterById(id);
 }
 function rollWithMasterSkill(skName) {
   const ctx = getSharedPuppetContext(currentChar());
@@ -9624,13 +11093,21 @@ function openCreateNucleusModal() {
           ${ATTRS.map(a => `<div class="field"><label>${a.short}</label><input type="number" min="0" max="2" id="nucPick_${a.key}" value="${a.key === 'for' || a.key === 'con' ? 1 : 0}" /></div>`).join('')}
         </div>
         <div class="overlay-footer">
-          <button onclick="closeOverlay()">Cancelar</button>
+          <button onclick="cancelCreateNucleusModal()">Cancelar</button>
           <button class="primary" onclick="submitCreateNucleusModal(false)">Criar Núcleo ✓</button>
           <button class="gold" onclick="submitCreateNucleusModal(true)">Criar &amp; Abrir Núcleo →</button>
         </div>
       </div>
     </div>
   `);
+}
+function cancelCreateNucleusModal() {
+  if (typeof luState !== 'undefined' && luState.open && luState.pausedForNucleus) {
+    luState.pausedForNucleus = false;
+    renderLevelUpWizard();
+    return;
+  }
+  closeOverlay();
 }
 function submitCreateNucleusModal(switchNow = false) {
   const src = currentChar();
@@ -9650,26 +11127,34 @@ function submitCreateNucleusModal(switchNow = false) {
   nuc.folderId = src.folderId || null;
   nuc.originChoices.pick2 = pick2;
   nuc.nucleusGroup = { groupId: gid, role: 'secondary', label: `Núcleo ${idx}`, status: 'active' };
-  nuc.shikigamis = JSON.parse(JSON.stringify(src.shikigamis || []));
-  nuc.extraTechniques = JSON.parse(JSON.stringify(src.extraTechniques || []));
   const norm = normalizeCharacter(nuc);
+  copySharedBlocks(src, norm, 'nucleus');
   const nCalc = computeSheet(norm, getSharedNucleusBonuses(norm));
   norm.pvCur = nCalc.pvMax;
   norm.peCur = nCalc.peMax;
-  norm.integridadeCur = src.integridadeCur;
-  norm.integridadeTemp = src.integridadeTemp || 0;
-  norm.soulCriticalEffect = src.soulCriticalEffect || 'none';
   characters.push(norm);
-  syncNucleusSharedState(src, false);
-  saveCharacters();
+  propagateSharedGroupState(src, { bumpRev: true, doSave: true });
+  const returnToLu = !!(typeof luState !== 'undefined' && luState.open && luState.pausedForNucleus);
+  if (returnToLu) {
+    luState.pausedForNucleus = false;
+    const g = luState.grants[luState.idx];
+    if (g) { g.claimed = true; _removePendingById(src, g.id); }
+    saveCharacters({ skipSync: true });
+    if (!switchNow) {
+      showNoticeToast('Novo Núcleo criado!', `${norm.name} (${spec} Nív. ${lv}) compartilhando 100% de Alma, Técnica, Treinamentos, Inventário, Armas e Invocações!`, 'success');
+      confirmLevelUpStep();
+      return;
+    }
+    luState.open = false;
+  }
   closeOverlay();
-  if (switchNow) currentId = norm.id;
-  renderApp();
-  showNoticeToast('Novo Núcleo criado!', `${norm.name} (${spec} Nív. ${lv}) compartilhando Alma, Técnica e Invocações!`, 'success');
+  if (switchNow) activateCharacterById(norm.id, { skipOldSync: true });
+  else renderApp();
+  showNoticeToast('Novo Núcleo criado!', `${norm.name} (${spec} Nív. ${lv}) compartilhando 100% de Alma, Técnica, Treinamentos, Inventário, Armas e Invocações!`, 'success');
 }
 
 // --- Level-Up Wizard & Pending Claims Engine ---
-let luState = { open: false, grants: [], idx: 0, opts: {}, singleClaimMode: false };
+let luState = { open: false, grants: [], idx: 0, opts: {}, singleClaimMode: false, pausedForCatalog: null, pausedForNucleus: false };
 
 function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
   if (!c || toLv <= fromLv) return [];
@@ -9682,6 +11167,22 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
     desc: `Maestria atual: ${fmtSign(calc.maestria)} • PV Máx.: ${calc.pvMax} • ${calc.isRestringido ? 'Vigor' : 'PE'} Máx.: ${calc.peMax}.`,
     targetTab: 'combate'
   });
+
+  // LB p. 53: 1º nível em nova especialização (Multiclasse)
+  if (opts.oldSpecs && typeof opts.oldSpecs === 'object') {
+    Object.keys(specGains || {}).forEach(spName => {
+      if (spName !== c.spec && !(opts.oldSpecs[spName] > 0) && (calc.specLevels?.[spName] || 0) >= 1) {
+        const spDef = SPECS[spName];
+        const baseList = (spDef?.baseAbilities || []).filter(ab => ab.minLv <= 1).map(ab => ab.name).join(', ');
+        grants.push({
+          id: uid('mc_' + normalizePt(spName).replace(/\s+/g, ''), toLv), level: toLv, kind: 'milestone',
+          title: `Multiclasse: ${spName} (Nív. 1)`,
+          desc: `Você recebe a(s) Habilidade(s) Base: ${baseList || 'consulte a aba Habilidades'}. Multiclasse não concede novas perícias iniciais (LB p. 53).`,
+          targetTab: 'habilidades'
+        });
+      }
+    });
+  }
 
   const attrMilestones = [4, 8, 12, 16, 20].filter(m => m > fromLv && m <= toLv);
   const rawAttrPts = attrMilestones.length * 2;
@@ -9705,7 +11206,7 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
 
   for (let lv = fromLv + 1; lv <= toLv; lv++) {
     grants.push({
-      id: uid('hab', lv), level: lv, kind: 'specOrTalent',
+      id: uid('hab', lv), level: lv, kind: 'specOrTalent', count: 1, claimedCount: 0, claimed: false, pickedNames: [],
       title: `Nível ${lv}: Habilidade de Espec. ou Talento`,
       desc: 'Escolha 1 Habilidade de Especialização (ou Talento) pelo catálogo ou deixe pendente para depois.',
       targetTab: 'habilidades'
@@ -9713,7 +11214,7 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
     if ((lv % 2 === 0 || lv === 10 || lv === 20) && c.origin !== 'Restringido' && c.origin !== 'Fantoche Definitivo') {
       const extra = (lv === 10 || lv === 20) ? ' (+1 pt extra!)' : '';
       grants.push({
-        id: uid('apt', lv), level: lv, kind: 'aptitude',
+        id: uid('apt', lv), level: lv, kind: 'aptitude', count: 1, claimedCount: 0, claimed: false, pickedNames: [],
         title: `Nível ${lv}: Aptidão Amaldiçoada${extra}`,
         desc: 'Você ganhou +1 ponto de Aptidão Amaldiçoada e pode escolher uma nova Aptidão.',
         targetTab: 'aptidoes'
@@ -9721,17 +11222,17 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
     }
     if (lv === 10) {
       grants.push({
-        id: uid('exp', 10), level: 10, kind: 'expertSkill',
+        id: uid('exp', 10), level: 10, kind: 'expertSkill', count: 1, claimed: false,
         title: 'Nível 10: Especialista em Perícia',
         desc: 'Escolha 1 perícia em que já possui Maestria para evoluir para Especialista (+½ Maestria).',
-        targetTab: 'combate'
+        targetTab: 'pericias'
       });
     }
     if (c.origin === 'Corpo Amaldiçoado Mutante' && [6, 12, 18].includes(lv)) {
       grants.push({
-        id: uid('nuc', lv), level: lv, kind: 'newNucleus',
+        id: uid('nuc', lv), level: lv, kind: 'newNucleus', claimed: false,
         title: `Nível ${lv}: Novo Núcleo Desbloqueado!`,
-        desc: 'Mutação Abrupta: você pode criar um novo núcleo vinculado compartilhando Alma, Técnica e Invocações.',
+        desc: 'Mutação Abrupta: você pode criar um novo núcleo vinculado compartilhando Alma, Técnica, Treinamentos, Inventário, Armas e Invocações.',
         targetTab: 'habilidades'
       });
     }
@@ -9739,10 +11240,10 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
       grants.push({ id: uid('anat', lv), level: lv, kind: 'milestone', title: `Nível ${lv}: Nova Anatomia Amaldiçoada`, desc: 'Abra a aba Habilidades → Origem para escolher sua nova Anatomia.', targetTab: 'habilidades' });
     }
     if (c.origin === 'Sem Técnica' && [3, 13, 17].includes(lv)) {
-      grants.push({ id: uid('emp', lv), level: lv, kind: 'milestone', title: `Nível ${lv}: Empenho Implacável`, desc: 'Configure as perícias bonificadas na aba Habilidades → Origem.', targetTab: 'habilidades' });
+      grants.push({ id: uid('emp', lv), level: lv, kind: 'skillGrant', count: lv === 3 ? 3 : 2, mode: 'maestria', claimed: false, title: `Nível ${lv}: Empenho Implacável`, desc: `Escolha ${lv === 3 ? 3 : 2} perícia(s) para receber Maestria (ou configure em Habilidades → Origem).`, targetTab: 'pericias' });
     }
     if (c.origin === 'Inato' && lv === 4) {
-      grants.push({ id: uid('inato4', 4), level: 4, kind: 'milestone', title: 'Nível 4: Talento Extra (Inato)', desc: 'Escolha um Talento adicional pela aba Habilidades.', targetTab: 'habilidades' });
+      grants.push({ id: uid('inato4', 4), level: 4, kind: 'specOrTalent', count: 1, claimedCount: 0, claimed: false, pickedNames: [], title: 'Nível 4: Talento Extra (Inato)', desc: 'Escolha um Talento adicional pelo catálogo.', targetTab: 'habilidades' });
     }
     if (c.origin === 'Herdado' && ['Clã Gojo', 'Clã Zenin'].includes(c.clan) && [5, 10, 15, 20].includes(lv)) {
       grants.push({ id: uid('clan', lv), level: lv, kind: 'milestone', title: `Nível ${lv}: Marco do ${c.clan}`, desc: 'Você recebeu bônus adicional da sua herança de clã (confira na aba Habilidades/Técnica).', targetTab: 'habilidades' });
@@ -9758,21 +11259,37 @@ function computeLevelUpGrants(c, fromLv, toLv, specGains = {}, opts = {}) {
 
   if (c.origin === 'Corpo Amaldiçoado Mutante' && c.nucleusGroup?.role === 'primary' && getLinkedNuclei(c).length >= 2) {
     grants.push({
-      id: uid('bumpnuc', toLv), level: toLv, kind: 'bumpNuclei',
+      id: uid('bumpnuc', toLv), level: toLv, kind: 'bumpNuclei', claimed: false,
       title: `Subir Núcleos Secundários (+${toLv - fromLv})`,
       desc: 'Deseja também elevar todos os núcleos secundários vinculados em +1 nível por nível ganho?',
       delta: toLv - fromLv, targetTab: 'combate'
     });
   }
-  if (!calc.isRestringido && calc.tech.knownTechSkills < calc.tech.maxTechSkills) {
+  if (!calc.isRestringido && (calc.tech.knownSkills || 0) < (calc.tech.maxSkills || 0)) {
     grants.push({
-      id: uid('techsk', toLv), level: toLv, kind: 'techSkill',
+      id: uid('techsk', toLv), level: toLv, kind: 'techSkill', count: 1, claimedCount: 0, claimed: false, pickedNames: [],
       title: 'Nova Habilidade de Técnica Disponível',
-      desc: `Você conhece ${calc.tech.knownTechSkills}/${calc.tech.maxTechSkills} habilidades de técnica. Pode adicionar agora pelo catálogo.`,
+      desc: `Você conhece ${calc.tech.knownSkills}/${calc.tech.maxSkills} habilidades de técnica. Pode adicionar agora pelo catálogo.`,
       targetTab: 'tecnica'
     });
   }
   return grants;
+}
+
+function isLevelUpStepComplete(g, c) {
+  if (!g) return true;
+  if (g.kind === 'summary' || g.kind === 'milestone') return true;
+  if (g.kind === 'attrUp') return (parseInt(g.remaining ?? 0, 10) || 0) <= 0;
+  if (g.kind === 'derivadoCap') return (parseInt(g.remaining ?? 1, 10) || 0) <= 0;
+  if (g.kind === 'expertSkill') {
+    if (g.claimed) return true;
+    const elig = SKILLS_DEF.filter(s => !s.noEspec && c?.skills?.[s.name] === 'maestria');
+    return elig.length === 0;
+  }
+  if (['specOrTalent', 'aptitude', 'techSkill', 'skillGrant', 'newNucleus', 'bumpNuclei'].includes(g.kind)) {
+    return !!g.claimed;
+  }
+  return true;
 }
 
 function stepCharLevel(delta) {
@@ -9804,29 +11321,148 @@ function stepCharLevel(delta) {
 
 function openLevelUpWizard(grants, opts = {}) {
   if (!Array.isArray(grants) || !grants.length) return;
-  luState = { open: true, grants: grants.map(g => ({ ...g })), idx: 0, opts: opts || {}, singleClaimMode: !!opts.singleClaimMode };
+  luState = {
+    open: true,
+    grants: grants.map(g => ({ ...g, claimed: !!g.claimed, claimedCount: g.claimedCount || 0, pickedNames: Array.isArray(g.pickedNames) ? [...g.pickedNames] : [] })),
+    idx: 0,
+    opts: opts || {},
+    singleClaimMode: !!opts.singleClaimMode,
+    pausedForCatalog: null,
+    pausedForNucleus: false
+  };
   renderLevelUpWizard();
 }
 
 function _removePendingById(c, id) {
-  if (!Array.isArray(c.pendingLevelClaims)) return;
+  if (!c || !Array.isArray(c.pendingLevelClaims)) return;
   c.pendingLevelClaims = c.pendingLevelClaims.filter(x => x && x.id !== id);
+}
+
+function recordLevelUpCatalogPick(c, itemName, catType) {
+  if (luState.open && luState.pausedForCatalog) {
+    const g = luState.grants[luState.idx];
+    const p = luState.pausedForCatalog;
+    if (!g || !p || g.id !== p.claimId) return;
+    p.picked = (p.picked || 0) + 1;
+    p.pickedNames = Array.isArray(p.pickedNames) ? p.pickedNames : [];
+    if (itemName) p.pickedNames.push(itemName);
+    g.claimedCount = p.picked;
+    g.pickedNames = [...p.pickedNames];
+    if (g.claimedCount >= (p.needed || g.count || 1)) {
+      g.claimed = true;
+      _removePendingById(c, g.id);
+    }
+    updateLuCatalogBanner();
+  } else if (c && Array.isArray(c.pendingLevelClaims) && c.pendingLevelClaims.length && catType) {
+    const kindMap = {
+      talents: 'specOrTalent',
+      specAbilities: 'specOrTalent',
+      aptitudes: 'aptitude',
+      techSkills: 'techSkill'
+    };
+    const matchKind = kindMap[catType];
+    if (!matchKind) return;
+    const cl = c.pendingLevelClaims.find(x => x && x.kind === matchKind);
+    if (!cl) return;
+    cl.claimedCount = (parseInt(cl.claimedCount || 0, 10) || 0) + 1;
+    cl.pickedNames = Array.isArray(cl.pickedNames) ? cl.pickedNames : [];
+    if (itemName) cl.pickedNames.push(itemName);
+    if (cl.claimedCount >= (parseInt(cl.count || 1, 10) || 1)) {
+      _removePendingById(c, cl.id);
+    }
+  }
+}
+
+function updateLuCatalogBanner() {
+  const b = document.getElementById('luCatalogBanner');
+  if (!b || !luState.open || !luState.pausedForCatalog) return;
+  const p = luState.pausedForCatalog;
+  const done = p.picked >= p.needed;
+  b.className = `lu-cat-banner ${done ? 'done' : ''}`;
+  b.innerHTML = `
+    <div>
+      <b>${done ? '✓ Recompensa reivindicada' : '⬆️ Reivindicando recompensa de nível'}</b>
+      <span class="pill ${done ? 'green' : 'gold'}" style="margin-left:6px;">${p.picked} / ${p.needed}</span>
+      ${p.pickedNames?.length ? `<span class="small-text" style="margin-left:6px;">(${esc(p.pickedNames.slice(-3).join(', '))})</span>` : ''}
+    </div>
+    <button class="small ${done ? 'primary' : ''}" onclick="luResumeFromCatalog(${done ? 'true' : 'false'})">${done ? '✓ Voltar e Avançar Evolução' : '← Voltar à Evolução'}</button>
+  `;
+  const hdrBtn = document.getElementById('catHeaderCloseBtn');
+  if (hdrBtn) {
+    hdrBtn.className = `small ${done ? 'primary' : ''}`;
+    hdrBtn.textContent = done ? 'Concluir e Voltar ✓' : '← Voltar à Evolução';
+    hdrBtn.onclick = () => luResumeFromCatalog(done);
+  }
+}
+
+function luResumeFromCatalog(autoAdvance = false) {
+  if (!luState.open) { closeOverlay(); return; }
+  luState.pausedForCatalog = null;
+  const c = currentChar();
+  const g = luState.grants[luState.idx];
+  if (autoAdvance && isLevelUpStepComplete(g, c)) {
+    confirmLevelUpStep();
+    return;
+  }
+  renderLevelUpWizard();
+}
+
+function luOpenCreateNucleus() {
+  luState.pausedForNucleus = true;
+  openCreateNucleusModal();
+}
+
+function luOpenSkillPicker() {
+  const c = currentChar();
+  const g = luState.grants[luState.idx];
+  if (!c || !g || typeof openSkillPickerModal !== 'function') return;
+  openSkillPickerModal({
+    title: g.title,
+    desc: g.desc,
+    mode: g.mode || (g.kind === 'expertSkill' ? 'especialista' : 'maestria'),
+    count: g.count || 1,
+    allowDefer: false,
+    onReturnCancel: () => renderLevelUpWizard(),
+    onApply: (picked) => {
+      g.claimed = true;
+      g.claimedCount = picked.length;
+      g.pickedNames = [...picked];
+      _removePendingById(c, g.id);
+      saveCharacters();
+      showNoticeToast('Perícia(s) aplicada(s)!', picked.join(', '), 'success');
+      confirmLevelUpStep();
+    }
+  });
 }
 
 function renderLevelUpWizard() {
   const c = currentChar();
   if (!c || !luState.open || luState.idx >= luState.grants.length) {
+    if (c && Array.isArray(c.pendingLevelClaims)) {
+      const doneIds = new Set(luState.grants.filter(x => x && x.claimed).map(x => x.id));
+      c.pendingLevelClaims = c.pendingLevelClaims.filter(x => x && !doneIds.has(x.id));
+    }
+    const wasWizard = !!luState.opts?.isWizard;
     luState.open = false;
+    luState.pausedForCatalog = null;
+    luState.pausedForNucleus = false;
+    saveCharacters();
     closeOverlay();
     renderApp();
-    if (luState.opts?.isWizard && typeof maybeShowTutorial === 'function') maybeShowTutorial('sheet_first_created');
+    if (wasWizard && typeof maybeShowTutorial === 'function') maybeShowTutorial('sheet_first_created');
     return;
   }
   const g = luState.grants[luState.idx];
   const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
-  const dots = luState.grants.map((st, i) => `<span class="lu-step-dot ${i < luState.idx ? 'done' : i === luState.idx ? 'active' : ''}" title="${esc(st.title)}">${i + 1}</span>`).join('');
+  const complete = isLevelUpStepComplete(g, c);
+  const dots = luState.grants.map((st, i) => `<span class="lu-step-dot ${i < luState.idx || st.claimed ? 'done' : i === luState.idx ? 'active' : ''}" title="${esc(st.title)}">${i + 1}</span>`).join('');
 
-  let body = `<div class="muted" style="margin-bottom:10px;">${esc(g.desc)}</div>`;
+  const claimedBanner = g.claimed
+    ? `<div class="pill green" style="margin-bottom:8px;">✓ Reivindicado${g.pickedNames?.length ? `: ${esc(g.pickedNames.join(', '))}` : ''}</div>`
+    : (['specOrTalent', 'aptitude', 'techSkill', 'skillGrant', 'newNucleus', 'bumpNuclei'].includes(g.kind)
+        ? `<div class="pill gold" style="margin-bottom:8px;">⏳ Escolha obrigatória pendente (${g.claimedCount || 0}/${g.count || 1})</div>` : '');
+
+  let body = `<div class="muted" style="margin-bottom:10px;">${esc(g.desc)}</div>${claimedBanner}`;
   if (g.kind === 'attrUp') {
     body += `<div style="margin-bottom:8px;"><span class="pill ${g.remaining === 0 ? 'green' : 'gold'}">Pontos restantes nesta etapa: ${g.remaining} / ${g.points}</span> <span class="pill cyan">PV Máx: ${calc.pvMax}</span></div>
     <div class="grid-3" style="gap:8px;">
@@ -9844,13 +11480,18 @@ function renderLevelUpWizard() {
       }).join('')}
     </div>`;
   } else if (g.kind === 'derivadoCap') {
-    body += `<div style="display:flex; flex-wrap:wrap; gap:6px;">
-      ${ATTRS.map(a => `<button class="small cyan" onclick="luPickDerivadoCap('${a.key}')">+2 Limite ${a.short}</button>`).join('')}
+    body += `<div style="margin-bottom:6px;"><span class="pill ${g.remaining === 0 ? 'green' : 'gold'}">Restantes: ${g.remaining} / ${g.points}</span></div><div style="display:flex; flex-wrap:wrap; gap:6px;">
+      ${ATTRS.map(a => `<button class="small cyan" ${g.remaining <= 0 ? 'disabled' : ''} onclick="luPickDerivadoCap('${a.key}')">+2 Limite ${a.short}</button>`).join('')}
     </div>`;
   } else if (g.kind === 'expertSkill') {
     const elig = SKILLS_DEF.filter(s => !s.noEspec && c.skills?.[s.name] === 'maestria');
     body += elig.length ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">${elig.map(s => `<button class="small gold" onclick="luPromoteExpertSkill('${escAttr(s.name)}')">★ ${esc(s.name)}</button>`).join('')}</div>`
-      : `<div class="small-text">Nenhuma perícia elegível com Maestria ainda. Promova uma na aba Combate quando desejar!</div>`;
+      : `<div class="small-text">Nenhuma perícia elegível com Maestria ainda. Promova uma na aba Perícias quando desejar!</div>`;
+  } else if (g.kind === 'skillGrant') {
+    body += `<div class="btn-pair" style="flex-wrap:wrap;">
+      <button class="primary" onclick="luOpenSkillPicker()">🎯 Escolher ${g.count || 1} Perícia(s)</button>
+      <button class="small" onclick="luGoTabAndDefer('pericias')">Abrir aba Perícias</button>
+    </div>`;
   } else if (g.kind === 'specOrTalent') {
     body += `<div class="btn-pair" style="flex-wrap:wrap;">
       <button class="primary" onclick="luOpenCatalogForStep('specAbilities')">📖 Escolher Hab. de Especialização</button>
@@ -9868,7 +11509,7 @@ function renderLevelUpWizard() {
       <button class="small" onclick="luGoTabAndDefer('tecnica')">Abrir aba Técnica</button>
     </div>`;
   } else if (g.kind === 'newNucleus') {
-    body += `<button class="gold" onclick="deferLevelUpStep(); openCreateNucleusModal();">🔗 Criar Novo Núcleo Agora</button>`;
+    body += `<button class="gold" onclick="luOpenCreateNucleus()">🔗 Criar Novo Núcleo Agora</button>`;
   } else if (g.kind === 'bumpNuclei') {
     body += `<button class="cyan" onclick="luLevelUpSecondaryNuclei(${g.delta || 1})">Subir todos os núcleos secundários em +${g.delta || 1}</button>`;
   } else if (g.kind === 'milestone') {
@@ -9885,9 +11526,9 @@ function renderLevelUpWizard() {
         ${luState.grants.length > 1 ? `<div class="lu-step-bar">${dots}</div>` : ''}
         ${body}
         <div class="overlay-footer">
-          <button onclick="dismissLevelUpStep()">Dispensar</button>
+          <button onclick="dismissLevelUpStep()" title="Pular definitivamente sem pegar esta recompensa">Pular (dispensar)</button>
           <button class="gold" onclick="deferLevelUpStep()">⏳ Pegar depois</button>
-          <button class="primary" onclick="confirmLevelUpStep()">${luState.idx + 1 >= luState.grants.length ? 'Concluir ✓' : 'Próximo →'}</button>
+          <button class="primary" ${complete ? '' : 'disabled'} onclick="confirmLevelUpStep()" title="${complete ? 'Avançar' : 'Reivindique esta recompensa primeiro, ou clique em Pegar depois / Pular'}">${luState.idx + 1 >= luState.grants.length ? 'Concluir ✓' : 'Próximo →'}</button>
         </div>
       </div>
     </div>
@@ -9904,15 +11545,19 @@ function luStepAttr(key, delta) {
     c.levelAttrUps[key] = Math.max(0, (parseInt(c.levelAttrUps[key] || 0, 10) || 0) + delta);
   }, true);
   g.remaining -= delta;
+  if (g.remaining <= 0) { g.claimed = true; _removePendingById(c, g.id); }
+  else g.claimed = false;
+  saveCharacters();
   renderLevelUpWizard();
 }
 function luPickDerivadoCap(key) {
   const c = currentChar();
   const g = luState.grants[luState.idx];
-  if (!c || !g) return;
+  if (!c || !g || g.remaining <= 0) return;
   c.originChoices.derivadoCapUps = Array.isArray(c.originChoices.derivadoCapUps) ? c.originChoices.derivadoCapUps : [];
   c.originChoices.derivadoCapUps.push(key);
   g.remaining = Math.max(0, (g.remaining || 1) - 1);
+  if (g.remaining <= 0) { g.claimed = true; _removePendingById(c, g.id); }
   saveCharacters();
   showNoticeToast('Limite elevado!', `${key.toUpperCase()} agora tem +2 no limite natural.`, 'success');
   if (g.remaining <= 0) confirmLevelUpStep();
@@ -9920,12 +11565,15 @@ function luPickDerivadoCap(key) {
 }
 function luPromoteExpertSkill(skName) {
   const c = currentChar();
+  const g = luState.grants[luState.idx];
   c.skills[skName] = 'especialista';
+  if (g) { g.claimed = true; g.pickedNames = [skName]; _removePendingById(c, g.id); }
   showNoticeToast('Especialista!', `${skName} promovida para Especialista.`, 'success');
   confirmLevelUpStep();
 }
 function luLevelUpSecondaryNuclei(delta) {
   const c = currentChar();
+  const g = luState.grants[luState.idx];
   getLinkedNuclei(c).forEach(n => {
     if (n.id === c.id) return;
     const oldC = computeSheet(n, getSharedNucleusBonuses(n));
@@ -9934,25 +11582,46 @@ function luLevelUpSecondaryNuclei(delta) {
     if (newC.pvMax > oldC.pvMax) n.pvCur += (newC.pvMax - oldC.pvMax);
     if (newC.peMax > oldC.peMax) n.peCur += (newC.peMax - oldC.peMax);
   });
+  if (g) { g.claimed = true; _removePendingById(c, g.id); }
   saveCharacters();
   showNoticeToast('Núcleos atualizados!', `Núcleos secundários evoluídos em +${delta} nível(is).`, 'success');
   confirmLevelUpStep();
 }
 function luOpenCatalogForStep(catType) {
   const g = luState.grants[luState.idx];
-  if (g) {
-    deferLevelUpStep();
-    openCatalogModal(catType);
-  }
+  if (!g) return;
+  luState.pausedForCatalog = {
+    claimId: g.id,
+    kind: g.kind,
+    needed: g.count || 1,
+    picked: g.claimedCount || 0,
+    pickedNames: Array.isArray(g.pickedNames) ? [...g.pickedNames] : []
+  };
+  openCatalogModal(catType);
 }
 function luGoTabAndDefer(tab) {
-  deferLevelUpStep();
+  const c = currentChar();
+  const g = luState.grants[luState.idx];
+  if (c && g && g.kind !== 'summary' && !isLevelUpStepComplete(g, c)) {
+    c.pendingLevelClaims = Array.isArray(c.pendingLevelClaims) ? c.pendingLevelClaims : [];
+    if (!c.pendingLevelClaims.some(x => x && x.id === g.id)) {
+      c.pendingLevelClaims.push(JSON.parse(JSON.stringify(g)));
+    }
+    saveCharacters();
+  }
+  luState.open = false;
+  luState.pausedForCatalog = null;
+  luState.pausedForNucleus = false;
   closeOverlay();
-  if (tab) switchPage(tab);
+  if (tab) switchPage(tab === 'aptidoes' ? 'tecnica' : tab);
 }
 function confirmLevelUpStep() {
   const c = currentChar();
   const g = luState.grants[luState.idx];
+  if (c && g && !isLevelUpStepComplete(g, c)) {
+    showNoticeToast('Etapa pendente', 'Reivindique esta recompensa antes de avançar, ou clique em "Pegar depois" / "Pular".', 'info');
+    return;
+  }
   if (c && g) _removePendingById(c, g.id);
   luState.idx++;
   saveCharacters();
@@ -9961,7 +11630,7 @@ function confirmLevelUpStep() {
 function deferLevelUpStep() {
   const c = currentChar();
   const g = luState.grants[luState.idx];
-  if (c && g && g.kind !== 'summary') {
+  if (c && g && g.kind !== 'summary' && !g.claimed) {
     c.pendingLevelClaims = Array.isArray(c.pendingLevelClaims) ? c.pendingLevelClaims : [];
     if (!c.pendingLevelClaims.some(x => x && x.id === g.id)) {
       c.pendingLevelClaims.push(JSON.parse(JSON.stringify(g)));
@@ -9985,12 +11654,14 @@ function deferAllLevelUpSteps() {
   let added = 0;
   for (let i = luState.idx; i < luState.grants.length; i++) {
     const g = luState.grants[i];
-    if (g && g.kind !== 'summary' && !c.pendingLevelClaims.some(x => x && x.id === g.id)) {
+    if (g && g.kind !== 'summary' && !g.claimed && !c.pendingLevelClaims.some(x => x && x.id === g.id)) {
       c.pendingLevelClaims.push(JSON.parse(JSON.stringify(g)));
       added++;
     }
   }
   luState.open = false;
+  luState.pausedForCatalog = null;
+  luState.pausedForNucleus = false;
   saveCharacters();
   closeOverlay();
   renderApp();
@@ -10006,6 +11677,25 @@ function claimPendingById(id) {
   const c = currentChar();
   const cl = (c?.pendingLevelClaims || []).find(x => x && x.id === id);
   if (!cl) return;
+  if (cl.kind === 'initialSkills' || cl.kind === 'skillGrant') {
+    openSkillPickerModal({
+      title: cl.title || 'Escolher Perícias',
+      desc: cl.desc || 'Selecione as perícias concedidas.',
+      mode: cl.mode || 'maestria',
+      count: cl.count || 1,
+      excludeSkills: cl.excludeSkills || [],
+      allowedSkills: cl.allowedSkills || null,
+      allowDefer: false,
+      pendingId: cl.id,
+      onApply: (picked) => {
+        _removePendingById(c, cl.id);
+        saveCharacters();
+        renderApp();
+        showNoticeToast('Perícias aplicadas!', picked.join(', '), 'success');
+      }
+    });
+    return;
+  }
   openLevelUpWizard([cl], { singleClaimMode: true });
 }
 function dismissPendingById(id) {
@@ -10016,7 +11706,10 @@ function dismissPendingById(id) {
   renderApp();
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
+let __appBooted = false;
+async function __bootApp() {
+  if (__appBooted) return;
+  __appBooted = true;
   try {
     if (window.__CATALOG_READY__) await window.__CATALOG_READY__;
     loadCharacters();
@@ -10034,4 +11727,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       showNoticeToast('Erro ao carregar ficha salva', 'Mostrando a tela inicial. Você ainda pode criar ou importar uma ficha JSON.', 'error');
     } catch {}
   }
-});
+}
+if (typeof document !== 'undefined' && document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', __bootApp);
+} else {
+  __bootApp();
+}

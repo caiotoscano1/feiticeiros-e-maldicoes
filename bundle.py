@@ -2,6 +2,8 @@ import base64
 import gzip
 import json
 import re
+import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,18 +12,182 @@ ARTIFACT_DIR = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_re
 ARTIFACT = ARTIFACT_DIR / "feiticeiros_e_maldicoes.html"
 META = ARTIFACT_DIR / "feiticeiros_e_maldicoes.html.metadata.json"
 
-def compact_text(txt: str) -> str:
-    return "\n".join(line.lstrip(" ") for line in txt.splitlines() if line.strip())
+def _prev_sig_char(out_chars):
+    for ch in reversed(out_chars):
+        if ch not in " \t\r\n":
+            return ch
+    return ""
+
+def _prev_word(out_chars):
+    i = len(out_chars) - 1
+    while i >= 0 and out_chars[i] in " \t\r\n":
+        i -= 1
+    end = i + 1
+    while i >= 0 and (out_chars[i].isalnum() or out_chars[i] in "_$"):
+        i -= 1
+    return "".join(out_chars[i + 1:end])
+
+_REGEX_KW = {"return", "typeof", "void", "delete", "throw", "case", "in", "instanceof", "new", "of", "yield", "await", "else", "do"}
+
+def minify_js_safe(code: str) -> str:
+    """Strip JS comments, blank lines, and leading indentation while preserving strings, nested template literals, and regex literals."""
+    n = len(code)
+    i = 0
+    out = []
+    # Stack of template literal brace depths
+    tpl_brace_stack = []
+
+    def can_start_regex():
+        p = _prev_sig_char(out)
+        if not p or p in "(=,[!&|?:;{}~+-*%^<>":
+            return True
+        w = _prev_word(out)
+        return w in _REGEX_KW
+
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+
+        # Handle template literal body
+        if tpl_brace_stack and tpl_brace_stack[-1] == -1:
+            if ch == "\\" and i + 1 < n:
+                out.append(ch)
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "`":
+                out.append(ch)
+                tpl_brace_stack.pop()
+                i += 1
+                continue
+            if ch == "$" and nxt == "{":
+                out.append("${")
+                tpl_brace_stack[-1] = 1
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+            continue
+
+        # Template expression closing brace
+        if tpl_brace_stack and tpl_brace_stack[-1] > 0:
+            if ch == "{":
+                tpl_brace_stack[-1] += 1
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "}":
+                tpl_brace_stack[-1] -= 1
+                out.append(ch)
+                if tpl_brace_stack[-1] == 0:
+                    tpl_brace_stack[-1] = -1
+                i += 1
+                continue
+
+        # Strings
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            while i < n:
+                c = code[i]
+                out.append(c)
+                if c == "\\" and i + 1 < n:
+                    i += 1
+                    out.append(code[i])
+                elif c == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+
+        # Start template literal
+        if ch == "`":
+            out.append(ch)
+            tpl_brace_stack.append(-1)
+            i += 1
+            continue
+
+        # Comments
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and code[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (code[i] == "*" and code[i + 1] == "/"):
+                i += 1
+            i += 2
+            out.append(" ")
+            continue
+
+        # Regex literal
+        if ch == "/" and can_start_regex():
+            out.append(ch)
+            i += 1
+            in_cls = False
+            while i < n:
+                c = code[i]
+                out.append(c)
+                if c == "\\" and i + 1 < n:
+                    i += 1
+                    out.append(code[i])
+                elif c == "[":
+                    in_cls = True
+                elif c == "]":
+                    in_cls = False
+                elif c == "/" and not in_cls:
+                    i += 1
+                    while i < n and code[i].isalpha():
+                        out.append(code[i])
+                        i += 1
+                    break
+                elif c == "\n":
+                    i += 1
+                    break
+                i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    # Collapse blank lines and leading whitespace only (keeps ASI & template literals intact!)
+    raw = "".join(out)
+    # Caution: do not strip leading whitespace inside multiline template literals; compact only safe lines
+    lines = []
+    in_tpl = False
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        if in_tpl:
+            lines.append(line)
+        else:
+            lines.append(line.lstrip(" \t"))
+        # Simple parity check only when no escaped backtick ambiguity
+        cleaned = line.replace("\\`", "").replace("\\\\", "")
+        if cleaned.count("`") % 2 == 1:
+            in_tpl = not in_tpl
+    return "\n".join(lines)
+
+def check_js_syntax(label: str, code: str) -> None:
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+        tf.write(code)
+        tpath = tf.name
+    try:
+        res = subprocess.run(["node", "--check", tpath], capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(f"Syntax check failed for {label}:\n{res.stderr}")
+    finally:
+        Path(tpath).unlink(missing_ok=True)
 
 def minify_css(txt: str) -> str:
-    # Strip block comments
     txt = re.sub(r"/\*[\s\S]*?\*/", "", txt)
     out = []
     for line in txt.splitlines():
         s = line.strip()
         if not s:
             continue
-        # Only collapse structural punctuation when line has no calc() or url(
         if "calc(" not in s and "url(" not in s and "data:" not in s:
             s = re.sub(r"\s*([{};,])\s*", r"\1", s)
             s = re.sub(r":\s+", ":", s)
@@ -35,20 +201,28 @@ compact_cat["techSkills"] = []
 catalog_json = json.dumps(compact_cat, ensure_ascii=False, separators=(",", ":"))
 catalog_gz_b64 = base64.b64encode(gzip.compress(catalog_json.encode("utf-8"), compresslevel=9)).decode("ascii")
 
-engine_js = compact_text((BASE / "engine.js").read_text(encoding="utf-8"))
-app_js = compact_text((BASE / "app.js").read_text(encoding="utf-8"))
+engine_raw = (BASE / "engine.js").read_text(encoding="utf-8")
+app_raw = (BASE / "app.js").read_text(encoding="utf-8")
+engine_js = minify_js_safe(engine_raw)
+app_js = minify_js_safe(app_raw)
+
+check_js_syntax("engine.js (minified)", engine_js)
+check_js_syntax("app.js (minified)", app_js)
+
+engine_gz_b64 = base64.b64encode(gzip.compress(engine_js.encode("utf-8"), compresslevel=9)).decode("ascii")
+app_gz_b64 = base64.b64encode(gzip.compress(app_js.encode("utf-8"), compresslevel=9)).decode("ascii")
 
 html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feiticeiros & Maldições v2.8 — Ficha Automática</title>
+  <title>Feiticeiros & Maldições v2.9 — Ficha Automática</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+JP:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e11d48' stroke='%23ffffff' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='14' fill='%23fff'%3E%E5%91%AA%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v2.8: progressão automática por nível, Manipulação de Fantoches, Integridade da Alma completa, importação rápida de técnicas, Núcleos com invocações compartilhadas, Assistente de Evolução com pendências, múltiplas técnicas base, catálogo multi-adição e cálculos precisos de ataque e dano." />
+  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v2.9: Manipulação de Maldições e Uzumaki, sincronia total entre Fantoches/Mestre e Núcleos, Assistente de Evolução sem bugs, Multiclasse no cabeçalho, dano desarmado 1d4+mod, Treinamentos multi-instância (Manejo de Arma e Perícia), seleção de perícias na criação e troca rápida de atributo em 1 clique." />
   <script>try{{document.documentElement.dataset.theme=localStorage.getItem('fem_v2_theme')==='light'?'light':'dark';}}catch(e){{document.documentElement.dataset.theme='dark';}}</script>
   <style>
 {css}
@@ -60,7 +234,7 @@ html = f"""<!DOCTYPE html>
       <div class="brand" style="cursor:pointer" onclick="goHome()" title="Voltar para a tela inicial">
         <span class="brand-mark">呪 F&amp;M</span>
         <span>Feiticeiros &amp; Maldições</span>
-        <span class="brand-sub">v2.8</span>
+        <span class="brand-sub">v2.9</span>
       </div>
       <div class="topbar-utils">
         <button class="small" onclick="openFoldersOrganizer()" title="Organizar fichas em pastas e subpastas">📁 Pastas</button>
@@ -126,32 +300,41 @@ html = f"""<!DOCTYPE html>
   <div class="dice-dock" id="diceDock"></div>
 
   <script>
-window.__CATALOG_GZ__ = "{catalog_gz_b64}";
 window.CATALOG = {{}};
 window.__CATALOG_READY__ = (async function() {{
-  try {{
-    var bin = Uint8Array.from(atob(window.__CATALOG_GZ__), function(c) {{ return c.charCodeAt(0); }});
+  async function __gunzipB64(b64) {{
+    var bin = Uint8Array.from(atob(b64), function(c) {{ return c.charCodeAt(0); }});
     var ds = new DecompressionStream('gzip');
     var w = ds.writable.getWriter();
     w.write(bin);
     w.close();
-    var txt = await new Response(ds.readable).text();
-    window.CATALOG = JSON.parse(txt);
+    return await new Response(ds.readable).text();
+  }}
+  var catB64 = "{catalog_gz_b64}";
+  var engB64 = "{engine_gz_b64}";
+  var appB64 = "{app_gz_b64}";
+  try {{
+    var res = await Promise.all([__gunzipB64(catB64), __gunzipB64(engB64), __gunzipB64(appB64)]);
+    window.CATALOG = JSON.parse(res[0]);
     window.CATALOG.techSkills = (window.CATALOG.techniques || []).flatMap(function(t) {{
       return (t.skills || []).map(function(s) {{ return Object.assign({{}}, s, {{ category: s.category || t.name }}); }});
     }});
-    delete window.__CATALOG_GZ__;
+    window.__CATALOG_READY__ = Promise.resolve();
+    var s1 = document.createElement('script');
+    s1.textContent = res[1];
+    document.body.appendChild(s1);
+    var s2 = document.createElement('script');
+    s2.textContent = res[2];
+    document.body.appendChild(s2);
   }} catch (e) {{
-    console.error('Erro ao descomprimir catálogo:', e);
-    window.CATALOG = {{ talents: [], aptitudes: [], specialItems: [], specAbilities: {{}}, weapons: [], conditions: [], anatomies: [], dadivas: [], kits: [], techniques: [], techSkills: [], shikigamiPresets: [], shikigamiActions: [], shikigamiFeatures: [] }};
+    console.error('Erro ao inicializar aplicativo:', e);
+    var hv = document.getElementById('homeView');
+    if (hv) {{
+      hv.style.display = 'block';
+      hv.innerHTML = '<div class="card" style="max-width:560px;margin:40px auto;text-align:center;"><h2>Erro ao carregar a ficha</h2><p class="small-text">Não foi possível descomprimir os módulos locais neste navegador. Tente atualizar a página ou usar um navegador moderno (Chrome, Edge, Safari, Firefox atualizados).</p></div>';
+    }}
   }}
 }})();
-  </script>
-  <script>
-{engine_js}
-  </script>
-  <script>
-{app_js}
   </script>
 </body>
 </html>
@@ -164,9 +347,10 @@ assert html_bytes < 1_000_000, f"Bundle exceeded 1 MB limit: {html_bytes} bytes"
 ARTIFACT.write_text(html, encoding="utf-8")
 
 META.write_text(json.dumps({
-    "summary": "Versão v2.8 (Shōnen Mangá, Modo Escuro & Claro, catálogo comprimido offline gzip+base64): detecção automática de buffs progressivos por nível (levelSteps), técnica Manipulação de Fantoches e origem Fantoche Definitivo completas, Integridade da Alma completa (penalidades progressivas -2/-4/-6/-10, dano temporário, modal TR/RD Alma, descanso longo 100%, Purificação da Alma), importação rápida de técnicas do livro no Wizard, Corpos Amaldiçoados Mutantes com modal + Novo Núcleo e invocações compartilhadas bidirecionalmente, Assistente de Evolução sequencial com botões +/- e pendências, múltiplas técnicas base (+ Nova Técnica Base), fluxo multi-adição no catálogo e cálculos revisados de ataque, grau de ferramenta, dano e crítico.",
+    "summary": "Versão v2.9 (Shōnen Mangá, Modo Escuro & Claro, módulos e catálogo comprimidos em gzip+base64): adaptação completa de Manipulação de Maldições (Vida 2× grau, stats preservados, troca de slots, Invocação Emergencial/Explosiva/Rápida e Uzumaki com extração de técnicas), sincronia atômica 100% entre Mestre↔Fantoche e Núcleos (Perfil Amaldiçoado, Treinamentos, Inventário, Armas, Uniforme, Escudo, Kits e Invocações), correção definitiva do Assistente de Subida de Nível e pendências, Multiclasse no cabeçalho principal disparando evolução na 1ª vez, dano desarmado base 1d4+mod com Manopla e Treino de Luta cumulativo, Treinamentos completos e repetíveis (Manejo de Arma com Maestria/prop gratuita/+1d10, Perícia, Compreensão Completo, Potencial Físico), etapa de Perícias Iniciais na criação + pop-up universal de perícias e troca rápida de atributo em 1 clique em Ataques e Perícias.",
     "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "userFacing": True
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-print(f"Built v2.8 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | catalog raw={len(catalog_json.encode('utf-8'))} -> gz64={len(catalog_gz_b64)}")
+print(f"Built v2.9 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | engine gz64={len(engine_gz_b64)} | app gz64={len(app_gz_b64)} | catalog gz64={len(catalog_gz_b64)}")
+

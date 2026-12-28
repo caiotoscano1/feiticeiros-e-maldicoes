@@ -2031,3 +2031,243 @@ button.small { padding: 4px 8px; font-size: 0.74rem; border-radius: 3px; }
   .tutorial-backdrop { padding: 10px; }
   .tutorial-hub-grid { grid-template-columns: 1fr; }
 }
+
+/* ==================== v2.9 COMPONENTS (ZERO PURPLE/VIOLET) ==================== */
+.shared-sync-banner {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 2px solid var(--cyan);
+  background: rgba(6, 182, 212, 0.12);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+html[data-theme="light"] .shared-sync-banner {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+.multi-hero-field {
+  grid-column: span 2;
+}
+.multi-hero-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-hi);
+  background: var(--surface);
+}
+.multi-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--cyan);
+  background: rgba(6, 182, 212, 0.12);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.multi-hero-chip .mc-name {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.multi-hero-chip button.small {
+  padding: 0 5px;
+  line-height: 1.25;
+  min-height: 20px;
+}
+html[data-theme="light"] .multi-hero-chip {
+  background: #ecfeff;
+  border-color: #0e7490;
+  color: #0f172a;
+}
+
+.lu-cat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 2px solid var(--gold);
+  background: rgba(245, 158, 11, 0.14);
+  font-size: 0.82rem;
+}
+.lu-cat-banner.done {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.16);
+}
+html[data-theme="light"] .lu-cat-banner {
+  background: #fef3c7;
+  color: #78350f;
+}
+html[data-theme="light"] .lu-cat-banner.done {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.maldicao-card {
+  border-color: var(--crimson) !important;
+  box-shadow: 3px 3px 0 var(--crimson);
+}
+
+.quick-attr-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  min-height: 20px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  border-radius: 4px;
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text-cyan);
+  cursor: pointer;
+}
+.quick-attr-btn.custom {
+  border-color: var(--gold);
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--text-gold);
+}
+.quick-attr-swap {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  min-height: 20px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  border-radius: 4px;
+  border: 1px solid var(--cyan);
+  background: rgba(6, 182, 212, 0.14);
+  color: var(--text-cyan);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.quick-attr-swap.luta-swap {
+  border-color: var(--gold);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--text-gold);
+}
+html[data-theme="light"] .quick-attr-btn.custom,
+html[data-theme="light"] .quick-attr-swap.luta-swap {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+}
+html[data-theme="light"] .quick-attr-swap {
+  background: #e0f2fe;
+  border-color: #0369a1;
+  color: #0c4a6e;
+}
+
+.quick-attr-popover {
+  position: fixed;
+  z-index: 9999;
+  padding: 8px;
+  border-radius: 8px;
+  border: 2px solid var(--cyan);
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.quick-attr-popover .qap-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.quick-attr-popover .qap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.quick-attr-popover .qap-grid button {
+  padding: 4px 2px;
+  font-size: 0.72rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.skill-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.skill-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.79rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.skill-chip.selected {
+  border-color: var(--gold);
+  background: rgba(245, 158, 11, 0.18);
+  box-shadow: 2px 2px 0 var(--gold);
+}
+html[data-theme="light"] .skill-chip.selected {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #18181b;
+}
+.skill-chip .sc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-chip .sc-badge {
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 900;
+  background: var(--surface);
+  border: 1px solid var(--border-hi);
+  flex-shrink: 0;
+}
+.skill-chip .sc-badge.maestria {
+  border-color: var(--cyan);
+  color: var(--text-cyan);
+}
+.skill-chip .sc-badge.especialista {
+  border-color: var(--gold);
+  color: var(--text-gold);
+}
+
+@media (max-width: 768px) {
+  .multi-hero-field { grid-column: 1 / -1; }
+  .multi-hero-chip { max-width: 100%; }
+  .skill-chip-grid { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
+}
+

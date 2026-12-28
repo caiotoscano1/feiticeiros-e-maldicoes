@@ -752,9 +752,17 @@ function createDefaultCharacter(overrides = {}) {
       inovarEstilo: '',
       novoEstiloCount: 0,
       trainingTargets: { manejoArma: '', pericia: '', compreensaoApt: '', potFisicoA: 'for', potFisicoB: 'des' },
+      trainingInstances: { manejo_arma: [], pericia: [] },
+      maldicaoExtraInvocSlots: 0,
+      uzumakiExtractedTechs: [],
+      maldicaoModeOverride: null,
       uniformResilienteType: '',
       shieldIsolanteElem: ''
     },
+    sharedRev: 0,
+    unarmedLiteralRule: false,
+    skillsInitialized: overrides.skillsInitialized !== undefined ? !!overrides.skillsInitialized : true,
+    skillAttrOverrides: {},
     spec: overrides.spec || 'Especialista em Técnica',
     primarySpecLevel: null,
     multiclass: [], // [{ spec, level }]
@@ -818,8 +826,8 @@ function createDefaultCharacter(overrides = {}) {
     uniform: { modId: 'comum', props: [], name: 'Uniforme Escolar Jujutsu' },
     shield: { id: 'nenhum', props: [] },
     weapons: [
-      { id: 'w_unarmed', name: 'Ataque Desarmado (Punhos)', cat: 'Simples', group: 'Pugilato', dmg: 'Desarmado', crit: 20, type: 'Impacto', props: 'Desarmado', attr: 'auto', skill: 'Luta', grade: 'comum', ranged: false, hasMaestria: true, addMaestriaToDmg: false, cursedProps: [], equipped: true, spaces: 0, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' },
-      { id: 'w1', name: 'Adaga', cat: 'Simples', group: 'Faca', dmg: '1d4', crit: 18, type: 'Perfurante', props: 'A|F|L|M [6/18]', attr: 'des', skill: 'Luta', grade: 'comum', ranged: false, hasMaestria: true, addMaestriaToDmg: false, cursedProps: [], equipped: true, spaces: 1, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' }
+      { id: 'w_unarmed', name: 'Ataque Desarmado (Punhos)', cat: 'Simples', group: 'Pugilato', dmg: 'Desarmado', crit: 20, type: 'Impacto', props: 'Desarmado', attr: 'auto', dmgAttr: 'same', skill: 'Luta', grade: 'comum', ranged: false, hasMaestria: true, addMaestriaToDmg: false, cursedProps: [], equipped: true, spaces: 0, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' },
+      { id: 'w1', name: 'Adaga', cat: 'Simples', group: 'Faca', dmg: '1d4', crit: 18, type: 'Perfurante', props: 'A|F|L|M [6/18]', attr: 'des', dmgAttr: 'same', skill: 'Luta', grade: 'comum', ranged: false, hasMaestria: true, addMaestriaToDmg: false, cursedProps: [], equipped: true, spaces: 1, customBonusHit: 0, customBonusDmg: 0, customBonusDice: 0, manualDmgOverride: '' }
     ],
     inventory: [
       { id: 'i1', name: 'Pérola Carregada', cat: 'Espiritual', qty: 1, spaces: 1, cost: 1, equipped: false, desc: 'Ação bônus: recupera 3 PE.' }
@@ -1554,10 +1562,10 @@ function applySingleDiceFormula(formula, opts = {}) {
 
   for (const term of extraTerms) {
     const ct = String(term).replace(/\s+/g, '').replace(/^\+/, '');
-    if (ct) outDice.push(`+${ct}`);
+    if (ct) outDice.push(outDice.length ? `+${ct}` : ct);
   }
   const diceStr = outDice.join('');
-  if (!diceStr) return `${Math.max(0, flatSum)}`;
+  if (!diceStr) return `${Math.max(1, flatSum)}`;
   return `${diceStr}${flatSum ? fmtSign(flatSum) : ''}`;
 }
 
@@ -1574,9 +1582,58 @@ function applyDiceModifiers(baseFormula, opts = {}) {
   return { primary, secondary: '', display: primary };
 }
 
+function getManejoWeaponTraining(w, c) {
+  const empty = { matched: false, steps: [false, false, false, false, false], freeCursedProp: '', instId: '' };
+  if (!w || !c) return empty;
+  const wId = w.id || '';
+  const wNameNorm = normalizePt(w.name || '');
+  const list = Array.isArray(c.originChoices?.trainingInstances?.manejo_arma) ? c.originChoices.trainingInstances.manejo_arma : [];
+  for (const inst of list) {
+    if (!inst) continue;
+    const matchById = wId && inst.weaponId && inst.weaponId === wId;
+    const matchByName = wNameNorm && inst.weaponName && normalizePt(inst.weaponName) === wNameNorm;
+    if (matchById || matchByName) {
+      return {
+        matched: true,
+        steps: Array.isArray(inst.steps) ? inst.steps.map(Boolean) : [false, false, false, false, false],
+        freeCursedProp: inst.freeCursedProp || '',
+        instId: inst.id || ''
+      };
+    }
+  }
+  const legTarget = c.originChoices?.trainingTargets?.manejoArma || '';
+  if (legTarget && (legTarget === w.id || (wNameNorm && normalizePt(legTarget) === wNameNorm))) {
+    return {
+      matched: true,
+      steps: Array.isArray(c.trainings?.manejo_arma) ? c.trainings.manejo_arma.map(Boolean) : [false, false, false, false, false],
+      freeCursedProp: c.originChoices?.trainingTargets?.manejoFreeProp || '',
+      instId: 'legacy'
+    };
+  }
+  return empty;
+}
+
+function isMaldicaoManipActive(c) {
+  if (!c) return false;
+  const ov = c.originChoices?.maldicaoModeOverride;
+  if (ov === true) return true;
+  if (ov === false) return false;
+  const names = [c.technique?.name || '', ...(Array.isArray(c.extraTechniques) ? c.extraTechniques.map(t => t?.name || '') : [])];
+  return names.some(nm => {
+    const nn = normalizePt(nm);
+    return nn.includes('manipulacao de maldico') || nn.includes('manipulacao de maldicao');
+  });
+}
+
 function computeWeaponRoll(w, c, calc) {
   const wb = calc.weaponBonuses || {};
-  const props = Array.from(new Set([...(w.cursedProps || []), ...(wb.globalWeaponProps || [])]));
+  const manejo = getManejoWeaponTraining(w, c);
+  const tma = manejo.steps;
+  const rawProps = [...(w.cursedProps || []), ...(wb.globalWeaponProps || [])];
+  if (manejo.matched && tma[4] && manejo.freeCursedProp && !rawProps.includes(manejo.freeCursedProp)) {
+    rawProps.push(manejo.freeCursedProp);
+  }
+  const props = Array.from(new Set(rawProps));
   const ownedSpecs = calc.ownedSpecs || [c.spec];
 
   // Adaptada / Técnicas de Combate / Letalidade Cirúrgica / Auto FOR/DES (Mestre da Luta / Ágil / Arremesso)
@@ -1590,8 +1647,9 @@ function computeWeaponRoll(w, c, calc) {
   const isAgileOrThrown = wPropTokTmp.includes('A') || (w.cat || '').includes('Arremesso');
   const isLutadorFlex = ownedSpecs.includes('Lutador') && (isUnarmed || isMartial);
 
-  let attrKey = w.attr || (isUnarmed ? 'auto' : 'for');
-  if (attrKey === 'auto' || (isUnarmed && attrKey === 'for' && isLutadorFlex && w.attr !== 'des')) {
+  const rawAttrSetting = (w.attr && (w.attr === 'auto' || calc.attrs[w.attr])) ? w.attr : (isUnarmed ? 'auto' : 'for');
+  let attrKey = rawAttrSetting;
+  if (attrKey === 'auto') {
     const forM = calc.attrs.for?.mod ?? -5;
     const desM = calc.attrs.des?.mod ?? -5;
     if (isUnarmed || isLutadorFlex || isAgileOrThrown || attrKey === 'auto') {
@@ -1659,8 +1717,12 @@ function computeWeaponRoll(w, c, calc) {
   let explainedAutoDmg = 0;
   let autoDice = (wb.allDice || 0) + (wb.weaponDice || 0);
   let autoDieSteps = wb.dieSteps || 0;
+  // Manejo de Arma (1ª etapa) concede Maestria automaticamente se a arma não possuir
+  const grantedMaestriaByManejo = !!(manejo.matched && tma[0] && w.hasMaestria === false);
+  const effectiveHasMaestria = (w.hasMaestria !== false) || grantedMaestriaByManejo;
+
   // Golpes Potentes (Esp. Combate): só aplica se possuir maestria na arma (LB p. 75)
-  if (wb.maestriaOnlyDieSteps && w.hasMaestria !== false) {
+  if (wb.maestriaOnlyDieSteps && effectiveHasMaestria) {
     autoDieSteps += wb.maestriaOnlyDieSteps;
     dmgBreakdown.push(`Golpes Potentes (Maestria): ${fmtSign(wb.maestriaOnlyDieSteps)} passo`);
   }
@@ -1727,10 +1789,25 @@ function computeWeaponRoll(w, c, calc) {
     const lutLv = calc.specLevels?.['Lutador'] || 0;
     const uLv = calc.level || lutLv || 1;
     const dieRank = (d) => ({ '1': 1, '1d4': 4, '1d6': 6, '1d8': 8, '1d10': 10, '2d6': 12, '2d8': 16 }[d] || 1);
-    // LB p. 145: ataques desarmados padrão causam 1 + FOR (sem Lutador/Punhos Destruidores/Soco Inglês)
-    const lutDie = lutLv >= 1 ? (uLv >= 17 ? '2d8' : uLv >= 13 ? '2d6' : uLv >= 9 ? '1d10' : uLv >= 5 ? '1d8' : '1d6') : '1';
-    const pdDie = calc.hasPunhosDestruidores ? (uLv >= 17 ? '2d8' : uLv >= 14 ? '2d6' : uLv >= 10 ? '1d10' : uLv >= 6 ? '1d8' : '1d6') : '1';
+    // Opção A aprovada: dano desarmado base padrão 1d4 + mod (ou 1 literal p. 145 se c.unarmedLiteralRule = true)
+    const defaultUnarmedBase = c.unarmedLiteralRule ? '1' : '1d4';
+    const lutDie = lutLv >= 1 ? (uLv >= 17 ? '2d8' : uLv >= 13 ? '2d6' : uLv >= 9 ? '1d10' : uLv >= 5 ? '1d8' : '1d6') : defaultUnarmedBase;
+    const pdDie = calc.hasPunhosDestruidores ? (uLv >= 17 ? '2d8' : uLv >= 14 ? '2d6' : uLv >= 10 ? '1d10' : uLv >= 6 ? '1d8' : '1d6') : defaultUnarmedBase;
     baseDmg = dieRank(pdDie) > dieRank(lutDie) ? pdDie : lutDie;
+    // Manopla equipada (LB p. 148): eleva desarmado para 1d6 ou +1 passo se já maior
+    const hasManopla = (c.weapons || []).some(wx => wx && wx.equipped && /\bmanopla\b/i.test(wx.name || ''))
+      || (c.inventory || []).some(it => it && it.equipped && /\bmanopla\b/i.test(it.name || ''));
+    if (hasManopla) {
+      if (dieRank(baseDmg) <= 4) {
+        baseDmg = '1d6';
+        dmgBreakdown.push('Manopla: base 1d6');
+        breakdown.push('Manopla: base 1d6');
+      } else {
+        autoDieSteps += 1;
+        dmgBreakdown.push('Manopla: +1 passo');
+        breakdown.push('Manopla: +1 passo');
+      }
+    }
     // Soco Inglês equipado (LB p. 148): 1d4 base se ≤1 + 1d4 a cada 2 pontos de mod FOR
     const hasSocoIngles = (c.weapons || []).some(wx => wx && wx.equipped && /soco\s+ingl[êe]s/i.test(wx.name || ''))
       || (c.inventory || []).some(it => it && it.equipped && /soco\s+ingl[êe]s/i.test(it.name || ''));
@@ -1743,20 +1820,38 @@ function computeWeaponRoll(w, c, calc) {
         breakdown.push(`Soco Inglês: +${sExtra}d4`);
       }
     }
-    // Treino de Luta upgrades (etapas 1, 3, 4)
+    // Treino de Luta upgrades (etapas 1, 3, 4 — cumulativo, recalculando curSides a cada passo!)
     const tl = c.trainings?.luta || [];
-    const curSides = baseDmg === '1' ? 1 : parseInt((baseDmg.match(/d(\d+)/) || [])[1] || '4', 10);
+    const getSides = (d) => d === '1' ? 1 : parseInt((String(d).match(/d(\d+)/) || [])[1] || '4', 10);
     if (tl[0]) {
-      if (Math.max(curSides, minSides) >= 4) extraUnarmedFlat += 1;
-      else { baseDmg = '1d4'; minSides = Math.max(minSides, 4); }
+      if (Math.max(getSides(baseDmg), minSides) >= 4) {
+        extraUnarmedFlat += 1;
+        dmgBreakdown.push('Treino de Luta (1ª): +1');
+        breakdown.push('Treino de Luta (1ª): +1');
+      } else {
+        baseDmg = '1d4';
+        minSides = Math.max(minSides, 4);
+      }
     }
     if (tl[2]) {
-      if (Math.max(curSides, minSides) >= 6) extraUnarmedFlat += 2;
-      else { baseDmg = '1d6'; minSides = Math.max(minSides, 6); }
+      if (Math.max(getSides(baseDmg), minSides) >= 6) {
+        extraUnarmedFlat += 2;
+        dmgBreakdown.push('Treino de Luta (3ª): +2');
+        breakdown.push('Treino de Luta (3ª): +2');
+      } else {
+        baseDmg = '1d6';
+        minSides = Math.max(minSides, 6);
+      }
     }
     if (tl[3]) {
-      if (Math.max(curSides, minSides) >= 8) extraUnarmedFlat += 2;
-      else { baseDmg = '1d8'; minSides = Math.max(minSides, 8); }
+      if (Math.max(getSides(baseDmg), minSides) >= 8) {
+        extraUnarmedFlat += 2;
+        dmgBreakdown.push('Treino de Luta (4ª): +2');
+        breakdown.push('Treino de Luta (4ª): +2');
+      } else {
+        baseDmg = '1d8';
+        minSides = Math.max(minSides, 8);
+      }
     }
     if (wb.unarmedOverride?.dmg) {
       baseDmg = wb.unarmedOverride.dmg;
@@ -1770,11 +1865,30 @@ function computeWeaponRoll(w, c, calc) {
     dmgBreakdown.push('Dedicação em Arma: +1 passo');
     breakdown.push('Dedicação em Arma: +1 passo');
   }
-  // Treino: Manejo de Arma (alvo escolhido)
-  if (ocW.trainingTargets?.manejoArma && ocW.trainingTargets.manejoArma === w.name) {
-    const tma = c.trainings?.manejo_arma || [];
-    if (tma[0] && w.hasMaestria !== false) { autoHit += 1; autoDmg += 1; breakdown.push('Manejo de Arma (1ª): +1/+1'); }
-    if (tma[2]) { autoHit += 1; autoDmg += 2; breakdown.push('Manejo de Arma (3ª): +1/+2'); }
+  // Treino: Manejo de Arma (multi-instância + match robusto por ID ou nome normalizado)
+  if (manejo.matched) {
+    if (tma[0]) {
+      if (grantedMaestriaByManejo) {
+        hitBreakdown.push('Manejo de Arma (1ª): concede Maestria');
+        breakdown.push('Manejo de Arma (1ª): concede Maestria');
+      } else {
+        autoHit += 1; explainedAutoHit += 1;
+        autoDmg += 1; explainedAutoDmg += 1;
+        hitBreakdown.push('Manejo de Arma (1ª): +1');
+        dmgBreakdown.push('Manejo de Arma (1ª): +1');
+        breakdown.push('Manejo de Arma (1ª): +1/+1');
+      }
+    }
+    if (tma[2]) {
+      autoHit += 1; explainedAutoHit += 1;
+      autoDmg += 2; explainedAutoDmg += 2;
+      hitBreakdown.push('Manejo de Arma (3ª): +1');
+      dmgBreakdown.push('Manejo de Arma (3ª): +2');
+      breakdown.push('Manejo de Arma (3ª): +1/+2');
+    }
+    if (tma[4] && manejo.freeCursedProp) {
+      breakdown.push(`Manejo Completo: +${manejo.freeCursedProp}`);
+    }
   }
   // Melee & Firearm & Power Attack toggles
   if (!isRanged && wb.meleeDice) {
@@ -1803,7 +1917,7 @@ function computeWeaponRoll(w, c, calc) {
   }
 
   // Optional table-rule toggle per weapon: add Maestria to damage
-  if (w.addMaestriaToDmg && w.hasMaestria !== false) {
+  if (w.addMaestriaToDmg && effectiveHasMaestria) {
     const mVal = calc.maestria || 2;
     autoDmg += mVal;
     explainedAutoDmg += mVal;
@@ -1858,9 +1972,14 @@ function computeWeaponRoll(w, c, calc) {
     effectiveType = wb.unarmedOverride.dmgType;
   }
 
+  // Independent damage attribute (optional override via w.dmgAttr)
+  const rawDmgAttrSetting = (w.dmgAttr && w.dmgAttr !== 'same' && calc.attrs[w.dmgAttr]) ? w.dmgAttr : 'same';
+  const dmgAttrKey = rawDmgAttrSetting === 'same' ? attrKey : rawDmgAttrSetting;
+  const dmgAttrMod = calc.attrs[dmgAttrKey]?.mod ?? attrMod;
+
   // Hit bonus calculation (LB pp. 144 & 324): swap skill's base attribute mod for weapon's actual attrMod; without maestria, keep half-level & non-maestria bonuses!
   let hitBase = attrMod;
-  if (w.hasMaestria !== false && sk) {
+  if (effectiveHasMaestria && sk) {
     const skOrigAttrMod = calc.attrs[sk.attr]?.mod ?? 0;
     const skWithoutAttr = sk.total - skOrigAttrMod;
     hitBase = skWithoutAttr + attrMod;
@@ -1878,7 +1997,7 @@ function computeWeaponRoll(w, c, calc) {
   if (remAutoHit) hitBreakdown.push(`Auto/Efeitos: ${fmtSign(remAutoHit)}`);
   if (customHit) hitBreakdown.push(`Manual: ${fmtSign(customHit)}`);
 
-  dmgBreakdown.unshift(`Base: ${baseDmg}`, `${attrKey.toUpperCase()}: ${fmtSign(attrMod)}`);
+  dmgBreakdown.unshift(`Base: ${baseDmg}`, `${dmgAttrKey.toUpperCase()}: ${fmtSign(dmgAttrMod)}`);
   if (autoDice) breakdown.push(`Auto/Efeitos: ${fmtSign(autoDice)} dado(s)`);
   if (customDice) breakdown.push(`Arma Manual: ${fmtSign(customDice)} dado(s)`);
   if (remAutoDmg) { dmgBreakdown.push(`Auto Dano: ${fmtSign(remAutoDmg)}`); breakdown.push(`Auto Dano: ${fmtSign(remAutoDmg)}`); }
@@ -1887,7 +2006,7 @@ function computeWeaponRoll(w, c, calc) {
   if (wb.extraDiceTerms?.length) breakdown.push(`Extra: +${wb.extraDiceTerms.join(' +')}`);
 
   const hitBonus = hitBase + propHit + autoHit + customHit;
-  const baseDmgMod = attrMod + propDmg + autoDmg + extraUnarmedFlat + customDmg;
+  const baseDmgMod = dmgAttrMod + propDmg + autoDmg + extraUnarmedFlat + customDmg;
   const crit = clamp((parseInt(w.crit || 20, 10)) - propCrit - (wb.critBonus || 0), 1, 20);
   const critExtraDice = (wb.critExtraDice || 0) + (props.includes('Destruidora') ? 1 : 0);
 
@@ -1922,8 +2041,22 @@ function computeWeaponRoll(w, c, calc) {
     effectiveType,
     crit,
     attrKey,
+    dmgAttrKey,
+    hasCustomDmgAttr: dmgAttrKey !== attrKey,
+    rawAttrSetting,
+    rawDmgAttrSetting,
     skillUsed: skNameEff,
-    hasMaestria: w.hasMaestria !== false,
+    hasMaestria: effectiveHasMaestria,
+    grantedMaestriaByManejo,
+    manejoInfo: {
+      matched: manejo.matched,
+      steps: tma,
+      grantedMaestria: grantedMaestriaByManejo,
+      hasStep2D10: !!(manejo.matched && tma[1]),
+      hasStep4Crit: !!(manejo.matched && tma[3]),
+      hasComplete: !!(manejo.matched && tma[4]),
+      freeCursedProp: (manejo.matched && tma[4]) ? (manejo.freeCursedProp || '') : ''
+    },
     critExtraDice,
     isManual,
     hitBreakdown,
@@ -2492,12 +2625,21 @@ function computeShikigami(sh, charCalc) {
     combat.sources.push(`Fantoche Supremo: +${maestria * 5} PV, +${maestria * 2} CA, +4,5m (+10 PE)`);
   }
   const econCostRed = sh.isEconomica ? 2 : 0;
-  const rawPV = g.pvBase + attrs.con.total * g.mult;
+  const isCapturedCurse = !!sh.isCapturedCurse;
+  const preserveStats = !!sh.preserveStats;
+  const pvBaseUsed = isCapturedCurse ? (g.pvBase * 2) : g.pvBase;
+  const rawPV = pvBaseUsed + attrs.con.total * g.mult;
   const pvMax = Math.max(5, Math.round(rawPV / 5) * 5) + parseInt(sh.pvBonus || 0, 10) + derived.pvMax;
   const caAttr = (sh.caAttr && sh.caAttr !== 'des') ? sh.caAttr : (altCaAttr || sh.caAttr || 'des');
-  const ca = 10 + Math.floor(attrs[caAttr].total / 2) + g.idx + parseInt(sh.caBonus || 0, 10) + derived.ca;
+  const hasCustomCa = preserveStats && sh.customCa !== null && sh.customCa !== undefined && sh.customCa !== '';
+  const ca = hasCustomCa
+    ? (parseInt(sh.customCa, 10) || 10) + parseInt(sh.caBonus || 0, 10) + derived.ca
+    : 10 + Math.floor(attrs[caAttr].total / 2) + g.idx + parseInt(sh.caBonus || 0, 10) + derived.ca;
   const movAttr = sh.movAttr || 'des';
-  const mov = Math.max(0, 6 + 1.5 * attrs[movAttr].mod + parseFloat(sh.movBonus || 0) + derived.mov);
+  const hasCustomMov = preserveStats && sh.customMov !== null && sh.customMov !== undefined && sh.customMov !== '';
+  const mov = hasCustomMov
+    ? Math.max(0, (parseFloat(sh.customMov) || 0) + parseFloat(sh.movBonus || 0) + derived.mov)
+    : Math.max(0, 6 + 1.5 * attrs[movAttr].mod + parseFloat(sh.movBonus || 0) + derived.mov);
   const movMode = hasAlado ? 'Voo' : (hasImparavel ? 'Imparável' : 'Terrestre');
   const rd = parseInt(sh.rdBonus || 0, 10) + derived.rd;
 
@@ -2607,8 +2749,13 @@ function computeShikigami(sh, charCalc) {
     };
   });
 
+  const uzumakiDiceList = ['2d12', '4d12', '6d12', '8d12', '10d12'];
+  const hasCurseTech = !!((sh.curseTechniqueName || '').trim() || (Array.isArray(sh.curseTechniqueSkills) && sh.curseTechniqueSkills.length > 0));
   return {
-    grade, gIdx, attrs, pvMax, ca, caAttr, mov, movAttr, movMode, size, rd,
+    grade, gIdx, attrs, pvMax, pvBaseUsed, ca, caAttr, mov, movAttr, movMode, size, rd,
+    isCapturedCurse, preserveStats, hasCustomCa, hasCustomMov,
+    uzumakiDice: uzumakiDiceList[gIdx] || '2d12',
+    uzumakiCanExtractTech: gIdx >= 3 && hasCurseTech,
     cost, baseCost: g.cost, autoExtraCost,
     spentPts, ptsBudget: g.pts, remainingPts, maxAttrRef: g.maxAttr,
     skillBudget, trainedCount,
@@ -4388,12 +4535,69 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   if ((c.shield?.props || []).includes('Isolante') && oc.shieldIsolanteElem) {
     resistances.push(`RD Escudo vs ${oc.shieldIsolanteElem} (Escudo Isolante)`);
   }
-  if (oc.trainingTargets?.pericia) {
-    const tp = c.trainings?.pericia || [];
-    const skT = oc.trainingTargets.pericia;
-    if (tp[0]) applyEffect({ type: 'skillUpgrade', target: skT }, 'Treino de Perícia (1ª)');
-    if (tp[2]) applyEffect({ type: 'skillUpgrade', target: skT }, 'Treino de Perícia (3ª)');
+  // v2.9 Treinamentos completos: Treino de Perícia (multi-instância), Compreensão Completo, Potencial Físico (2ª/4ª/Completo)
+  const trainedSkillsPerks = [];
+  const periciaInstances = Array.isArray(oc.trainingInstances?.pericia) && oc.trainingInstances.pericia.length
+    ? oc.trainingInstances.pericia
+    : (oc.trainingTargets?.pericia ? [{ id: 'legacy', skill: oc.trainingTargets.pericia, steps: c.trainings?.pericia || [] }] : []);
+  periciaInstances.forEach(inst => {
+    const skT = inst?.skill;
+    const tp = Array.isArray(inst?.steps) ? inst.steps : [];
+    if (!skT || !skillAuto[skT]) return;
+    const curState = skillForcedState[skT] || c.skills?.[skT] || 'none';
+    if (tp[0]) {
+      if (curState === 'none') applyEffect({ type: 'skillUpgrade', target: skT }, 'Treino de Perícia (1ª)');
+      else {
+        skillAuto[skT].bonus += 1;
+        skillAuto[skT].sources.push('Treino de Perícia (1ª): +1');
+      }
+    }
+    if (tp[2]) {
+      const after1 = skillForcedState[skT] || c.skills?.[skT] || 'none';
+      const skDefT = SKILLS_DEF.find(sd => sd.name === skT);
+      if (after1 !== 'especialista' && skDefT && !skDefT.noEspec) {
+        applyEffect({ type: 'skillGrantEspecialista', target: skT }, 'Treino de Perícia (3ª)');
+      } else {
+        skillAuto[skT].bonus += 2;
+        skillAuto[skT].sources.push('Treino de Perícia (3ª): +2');
+      }
+    }
+    if (tp[1] || tp[3] || tp[4]) {
+      trainedSkillsPerks.push({ skill: skT, step2Adv: !!tp[1], step4Auto: !!tp[3], completeReroll5: !!tp[4] });
+    }
+  });
+  // Treino de Compreensão (Completo): +1 nível de aptidão alvo
+  const compAptTarget = oc.trainingTargets?.compreensaoApt || '';
+  if (c.trainings?.compreensao?.[4] && compAptTarget && aptLevels[compAptTarget] !== undefined) {
+    aptLevels[compAptTarget] = clamp(aptLevels[compAptTarget] + 1, 0, 5);
+    aptSources[compAptTarget].push('Treino de Compreensão (Completo): +1 nível');
   }
+  // Potencial Físico (Restringido): 2ª (+1 Dádiva), 4ª (+2 pts físicos superando limite), Completo (+⌊M/2⌋ Vigor/rodada)
+  const pfSteps = c.trainings?.potencial_fisico || [];
+  if (pfSteps[1]) {
+    extraDadivaSlots += 1;
+  }
+  if (pfSteps[3]) {
+    const pA = ['for', 'des', 'con'].includes(oc.trainingTargets?.potFisicoA) ? oc.trainingTargets.potFisicoA : 'for';
+    const pB = ['for', 'des', 'con'].includes(oc.trainingTargets?.potFisicoB) ? oc.trainingTargets.potFisicoB : 'des';
+    [pA, pB].forEach(pk => {
+      attrs[pk].autoBonus += 1;
+      attrs[pk].cap = (attrs[pk].cap || 20) + 1;
+      attrs[pk].hardMaxCap = (attrs[pk].hardMaxCap || 30) + 1;
+      attrs[pk].sources.push('Potencial Físico (4ª): +1 (supera limite)');
+    });
+  }
+  const trainingCombatFlags = {
+    lutaStep2: !!(c.trainings?.luta?.[1]),
+    lutaComplete: !!(c.trainings?.luta?.[4]),
+    controleStep2: !!(c.trainings?.controle_energia?.[1]),
+    controleComplete: !!(c.trainings?.controle_energia?.[4]),
+    potFisicoStep2: !!pfSteps[1],
+    potFisicoComplete: !!pfSteps[4],
+    dominiosStep1: !!(c.trainings?.dominios?.[0]),
+    dominiosStep3: !!(c.trainings?.dominios?.[2]),
+    trainedSkillsPerks
+  };
   // v2.6 Shared Nucleus Bonuses (Corpo Amaldiçoado Mutante linked sheets)
   if (sharedNucleusBonuses) {
     if (sharedNucleusBonuses.hasNucleosReforcados) {
@@ -4669,9 +4873,14 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const skillsComputed = {};
   SKILLS_DEF.forEach(s => {
     const isLuta = s.name === 'Luta';
-    const effAttr = isLuta
-      ? (c.lutaAttr === 'for' ? 'for' : c.lutaAttr === 'des' ? 'des' : ((attrs.for.mod >= attrs.des.mod) ? 'for' : 'des'))
-      : s.attr;
+    const ovAttrRaw = c.skillAttrOverrides?.[s.name];
+    const validOvAttr = (ovAttrRaw && attrs[ovAttrRaw]) ? ovAttrRaw : null;
+    const effAttr = validOvAttr
+      ? validOvAttr
+      : isLuta
+        ? (c.lutaAttr === 'for' ? 'for' : c.lutaAttr === 'des' ? 'des' : ((attrs.for.mod >= attrs.des.mod) ? 'for' : 'des'))
+        : s.attr;
+    const isAttrCustom = !!((validOvAttr && validOvAttr !== s.attr) || (!validOvAttr && isLuta && c.lutaAttr && c.lutaAttr !== 'auto'));
     const rawState = c.skills?.[s.name] || 'none';
     const effState = skillForcedState[s.name] || rawState;
     const isMaestria = effState === 'maestria' || effState === 'especialista';
@@ -4686,7 +4895,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     const hasPhysDisadv = hasPhysicalSkillsDisadvantage && (effAttr === 'for' || effAttr === 'des' || effAttr === 'con');
 
     const sources = [
-      `${effAttr.toUpperCase()}: ${fmtSign(attrMod)}`,
+      `${effAttr.toUpperCase()}: ${fmtSign(attrMod)}${isAttrCustom ? ' (custom)' : ''}`,
       `½ Nível: +${halfLevel}`
     ];
     if (mBonus) sources.push(`Maestria: +${mBonus}`);
@@ -4701,7 +4910,9 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
       name: s.editableName ? (c.customSkillNames?.[s.slotKey] || s.name) : s.name,
       rawName: s.name,
       attr: effAttr,
-      attrLabel: s.attrLabel || effAttr.toUpperCase(),
+      defaultAttr: s.attr,
+      isAttrCustom,
+      attrLabel: isAttrCustom ? effAttr.toUpperCase() : (s.attrLabel || effAttr.toUpperCase()),
       col: s.col,
       isTR: !!s.isTR,
       noEspec: !!s.noEspec,
@@ -4745,11 +4956,13 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const hasDominioSimples = (c.aptitudes || []).some(a => a && a.name === 'Domínio Simples');
   const isEstiloMarcial = isRestringido;
   const isNovoEstilo = c.origin === 'Sem Técnica';
+  const isMaldicaoManip = isMaldicaoManipActive(c);
+  const maldicaoExtraInvocSlots = isMaldicaoManip ? Math.max(0, parseInt(oc.maldicaoExtraInvocSlots || 0, 10) || 0) : 0;
   const maxTechSkills = isRestringido
     ? Math.max(0, 2 + Math.floor(level / 3) + freeMartialTechs + derived.maxTechSkills)
     : c.origin === 'Sem Técnica'
       ? (hasDominioSimples && level >= 4 ? (1 + Math.floor((level - 4) / 4) + (parseInt(oc.novoEstiloCount || 0, 10) || 0) + freeTechSkillsBonus) : 0)
-      : Math.max(0, maxTechBase + derived.maxTechSkills + derived.maxTechSkillsHalfMaestria + freeTechSkillsBonus);
+      : Math.max(0, maxTechBase + derived.maxTechSkills + derived.maxTechSkillsHalfMaestria + freeTechSkillsBonus - maldicaoExtraInvocSlots);
 
   const knownTechSkills = (c.technique?.skills || []).filter(sk => !sk.isMarca && !sk.isVariation).length;
 
@@ -4970,6 +5183,16 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     domain: domainInfo,
     kitsComputed,
     kitBuffsCalc: { armM, cookM, activeMeals },
+    trainingCombatFlags,
+    maldicaoManip: {
+      active: isMaldicaoManip,
+      extraInvocSlots: maldicaoExtraInvocSlots,
+      extractedTechs: Array.isArray(oc.uzumakiExtractedTechs) ? oc.uzumakiExtractedTechs : []
+    },
+    shikiLimits: {
+      maxActive: ctrlMaxActive,
+      maxTotal: (ctrlLv > 0 ? (maestria + Math.max(0, Math.max(attrs.sab.mod, attrs.car.mod))) : ctrlMaxActive) + maldicaoExtraInvocSlots
+    },
     specCD,
     hitDice,
     votosLimit,
