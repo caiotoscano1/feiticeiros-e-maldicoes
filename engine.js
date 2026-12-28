@@ -872,6 +872,10 @@ function createDefaultCharacter(overrides = {}) {
     trainings: {},
     votos: [], // { id, name, type, status, mode, parties, condition, benefit, penalty, effects: [...] }
     activeConditions: [],
+    customConditions: [], // { id, name, desc, color, hasStacks, maxStacks, stackMode, effects, grantConditions, stackTiers }
+    conditionStacks: {},  // { [customCondId]: number }
+    storedWeaponPe: {},   // { [weaponId]: number (0..5 for Armazenadora) }
+    weaponElementTune: {}, // { [weaponId]: elementName for Sintonizada / Lâmina da Totalidade }
     appearance: {
       idade: '', altura: '', peso: '', genero: '', cabelos: '', olhos: '',
       pele: '', aura: '', roupas: '', tamanho: 'Médio', marcas: '',
@@ -1413,6 +1417,34 @@ function parsePortugueseModifiers(text) {
     }
   }
 
+  // Condition / debuff phrases (v3.0 custom conditions)
+  if (/\b(?:imovel|movimento\s*(?:se\s+torna|=|:)?\s*0\s*m?)\b/.test(norm)) {
+    found.push({ type: 'setMoveZero', autoDetected: true });
+  } else if (/\b(?:deslocamento|movimento)\s+(?:reduzido\s+a|cai\s+para\s+a?)\s+metade\b|\bmetade\s+do\s+(?:movimento|deslocamento)\b|\blento\b/.test(norm)) {
+    found.push({ type: 'halveMove', autoDetected: true });
+  }
+  const reAllSk = /([+-]\s*\d+)\s+(?:em|nas?|nos?)\s+(?:todos?\s+os?\s+)?(?:testes?\s+de\s+)?(?:pericias?|habilidades?)\b/g;
+  while ((m = reAllSk.exec(norm)) !== null) {
+    addResult({ type: 'allSkills' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  if (/\b(?:sem\s+rd|incapaz\s+de\s+receber\s+resistencia|fragilizado)\b/.test(norm)) {
+    found.push({ type: 'disableRD', autoDetected: true });
+  }
+  if (/\bdesvantagem\s+em\s+(?:pericias|testes)\s+fisic/.test(norm)) {
+    found.push({ type: 'physicalSkillsDisadvantage', autoDetected: true });
+  }
+  const reCostAdd = /\bcusto\b[^.;]{0,28}?\+\s*(\d+)/;
+  const mCost = reCostAdd.exec(norm);
+  if (mCost) {
+    addResult({ type: 'derived', target: 'extraSkillCost' }, parseNum(mCost[1]), mCost.index, mCost.index + mCost[0].length);
+  }
+  const reCapMv = /\b(?:movimento|deslocamento)\s+(?:maximo|max\.?|limitado\s+a)?\s*(?:de\s+)?(\d+(?:[.,]\d+)?)\s*m\b/;
+  const mCapMv = reCapMv.exec(norm);
+  if (mCapMv && !/\+|-/.test(mCapMv[0])) {
+    const val = parseNum(mCapMv[1]);
+    if (val > 0 && val <= 15) found.push({ type: 'capMove', value: val, autoDetected: true });
+  }
+
   return found;
 }
 
@@ -1643,8 +1675,8 @@ function computeWeaponRoll(w, c, calc) {
   const isTechWeapon = (ocW.combateTechWeapons || []).includes(w.id);
   const isDedicatedWeapon = (ocW.dedicatedWeapons || []).includes(w.id);
   const isUnarmed = String(w.dmg || '').startsWith('Desarmado') || w.group === 'Pugilato';
-  const isMartial = /marcial/i.test(w.cat || '');
-  const isAgileOrThrown = wPropTokTmp.includes('A') || (w.cat || '').includes('Arremesso');
+  const isMartial = /marcial/i.test(w.cat || '') || wPropTokTmp.includes('M');
+  const isAgileOrThrown = wPropTokTmp.includes('F') || wPropTokTmp.includes('A') || (w.cat || '').includes('Arremesso');
   const isLutadorFlex = ownedSpecs.includes('Lutador') && (isUnarmed || isMartial);
 
   const rawAttrSetting = (w.attr && (w.attr === 'auto' || calc.attrs[w.attr])) ? w.attr : (isUnarmed ? 'auto' : 'for');
@@ -1890,7 +1922,12 @@ function computeWeaponRoll(w, c, calc) {
       breakdown.push(`Manejo Completo: +${manejo.freeCursedProp}`);
     }
   }
-  // Melee & Firearm & Power Attack toggles
+  // Melee & Firearm & Power Attack toggles + v3.0 meleeHitBonus (e.g. Caído -5 CaC)
+  if (!isRanged && wb.meleeHit) {
+    autoHit += wb.meleeHit; explainedAutoHit += wb.meleeHit;
+    hitBreakdown.push(`Condição / CaC: ${fmtSign(wb.meleeHit)}`);
+    breakdown.push(`Acerto Corpo-a-corpo: ${fmtSign(wb.meleeHit)}`);
+  }
   if (!isRanged && wb.meleeDice) {
     autoDice += wb.meleeDice;
     breakdown.push(`Corpo-a-corpo: +${wb.meleeDice} dado(s)`);
@@ -1905,6 +1942,21 @@ function computeWeaponRoll(w, c, calc) {
   if (wb.correrEAtirar && w.group === 'Tiro') {
     autoDice += 1;
     breakdown.push('Correr e Atirar: +1 dado (arma de fogo)');
+  }
+  if (props.includes('Longa')) {
+    breakdown.push(isRanged ? 'Longa: +9m alcance' : 'Longa: +1,5m alcance');
+  }
+  if (props.includes('Mira') && isRanged) {
+    breakdown.push('Mira: +12m alcance');
+  }
+  const wNameNorm = normalizePt(w.name || '');
+  if (wNameNorm === 'nuvem brincalhona') {
+    const nuvemDice = Math.floor(Math.max(0, calc.attrs.for?.mod || 0) / 2);
+    if (nuvemDice > 0) {
+      autoDice += nuvemDice;
+      dmgBreakdown.push(`Nuvem Brincalhona (⌊FOR/2⌋): +${nuvemDice} dado(s)`);
+      breakdown.push(`Potência Incomparável: +${nuvemDice} dado(s)`);
+    }
   }
 
   // Combate Amaldiçoado (Especialista em Técnica): usa skNameEff (fix v2.8 p/ Técnicas de Combate!)
@@ -1929,8 +1981,17 @@ function computeWeaponRoll(w, c, calc) {
   const customDmg = parseInt(w.customBonusDmg || 0, 10);
   const customDice = parseInt(w.customBonusDice || 0, 10);
 
-  // Aura Elemental, Aura Elemental Aprimorada, Afinidade Ampliada & Absorção Elemental
-  let effectiveType = w.type || '-';
+  // Aura Elemental, Aura Elemental Aprimorada, Afinidade Ampliada, Absorção Elemental & v3.0 Sintonizada/Lâmina da Totalidade
+  const tunedElem = c.weaponElementTune?.[w.id] || '';
+  let effectiveType = (tunedElem && (wNameNorm === 'lamina da totalidade' || props.includes('Elemental') || props.includes('Sintonizada'))) ? tunedElem : (w.type || '-');
+  if (props.includes('Sintonizada') && baseDmg !== '-') {
+    const auraMatch = calc.aura?.active && calc.aura.element && (!tunedElem || normalizePt(calc.aura.element) === normalizePt(tunedElem));
+    if (tunedElem || auraMatch) {
+      propDice += 1;
+      dmgBreakdown.push(`Sintonizada (${tunedElem || calc.aura.element}): +1 dado`);
+      breakdown.push(`Sintonizada (${tunedElem || calc.aura.element}): +1 dado`);
+    }
+  }
   if (calc.aura?.active && baseDmg !== '-') {
     if (calc.aura.element) {
       effectiveType = `${calc.aura.element} (Aura)`;
@@ -2058,6 +2119,15 @@ function computeWeaponRoll(w, c, calc) {
       freeCursedProp: (manejo.matched && tma[4]) ? (manejo.freeCursedProp || '') : ''
     },
     critExtraDice,
+    propsEffective: props,
+    soulBladeDmg: wNameNorm === 'katana divisora de almas'
+      ? `2d8${Math.max(calc.attrs.for?.mod || 0, calc.attrs.des?.mod || 0) ? fmtSign(Math.max(calc.attrs.for?.mod || 0, calc.attrs.des?.mod || 0)) : ''}`
+      : '',
+    hasArmazenadora: props.includes('Armazenadora'),
+    hasElementTune: wNameNorm === 'lamina da totalidade' || props.includes('Sintonizada') || props.includes('Elemental'),
+    hasVeuDaNoite: wNameNorm === 'veu da noite',
+    hasDrenadora: props.includes('Drenadora'),
+    hasHarmonizada: props.includes('Harmonizada'),
     isManual,
     hitBreakdown,
     dmgBreakdown,
@@ -2229,7 +2299,7 @@ function resolveItemEffects(kind, item, charSpec, shikiGrade = null) {
     catEffects = def?.auto?.effects || def?.effects || null;
   } else if (kind === 'item') {
     const def = (window.CATALOG?.specialItems || []).find(x => x.name === item.name);
-    catEffects = def?.effects || null;
+    catEffects = def?.auto?.effects || def?.effects || null;
   } else if (kind === 'anatomy') {
     const def = (window.CATALOG?.anatomies || []).find(x => x.name === item.name);
     catEffects = def?.effects || null;
@@ -2261,15 +2331,23 @@ function resolveItemEffects(kind, item, charSpec, shikiGrade = null) {
     return [];
   }
   if (catEffects) {
+    const seenAttrCaps = new Set();
+    const defForCap = kind === 'talent' ? (window.CATALOG?.talents || []).find(x => x.name === item.name) : null;
+    const dedupeCap = !!defForCap?.auto?.allowSame;
     return catEffects
       .filter(ef => ef.type !== 'note')
       .map(ef => {
         const r = { ...ef };
-        if (r.target === '$choice') r.target = item.choice || (r.type === 'attr' || r.type === 'caAddAttrLimitedByLevel' || r.type === 'iniciativaAddAttrMod' || r.type === 'pvAddAttrTotal' || r.type === 'rdAddAttrMod' || r.type === 'sentidosAgucados' || r.type === 'pvReplaceConAttrCap4' ? 'int' : r.type === 'aptitudeLevel' ? 'energia' : r.type === 'grantAlly' ? 'Analista' : r.type === 'auraElemental' || r.type === 'afinidadeAmpliada' ? 'Chocante' : 'Percepção');
+        if (r.target === '$choice') r.target = item.choice || (r.type === 'attr' || r.type === 'caAddAttrLimitedByLevel' || r.type === 'iniciativaAddAttrMod' || r.type === 'pvAddAttrTotal' || r.type === 'rdAddAttrMod' || r.type === 'sentidosAgucados' || r.type === 'pvReplaceConAttrCap4' ? 'int' : r.type === 'aptitudeLevel' ? 'energia' : r.type === 'grantAlly' ? 'Analista' : r.type === 'auraElemental' || r.type === 'afinidadeAmpliada' ? 'Chocante' : r.type === 'grantResistance' ? 'Cortante' : 'Percepção');
         if (r.target === '$choice1') r.target = item.choice || (r.type === 'attr' ? 'for' : 'Percepção');
         if (r.target === '$choice2') r.target = item.choice2 || (r.type === 'attr' ? 'des' : 'Intuição');
         if (r.target === '$choice3') r.target = item.choice3 || (r.type === 'attr' ? 'con' : 'Ocultismo');
+        if (r.target === '$choice4') r.target = item.choice4 || (r.type === 'grantImmunity' ? 'Cortante' : r.type === 'attr' ? 'int' : 'Percepção');
         if (r.attr === '$choice2') r.attr = item.choice2 || 'int';
+        if (dedupeCap && r.type === 'attr' && r.capIncrease && r.target) {
+          if (seenAttrCaps.has(r.target)) r.capIncrease = 0;
+          else seenAttrCaps.add(r.target);
+        }
         return r;
       });
   }
@@ -2434,6 +2512,15 @@ function formatEffectBadge(eff) {
     case 'physicalSkillsDisadvantage': return 'Desvant. perícias físicas';
     case 'albatrozMode': return 'Canhão Imbuído (3d10)';
     case 'purificacaoAlma': return '+Maestria curas & Purificar Alma';
+    case 'disableRD': return 'Sem RD (Fragilizado)';
+    case 'capMove': return `Mov. máx ${eff.value ?? 4.5}m`;
+    case 'meleeHitBonus': return `Acerto CaC ${sign(eff.value || 0)}`;
+    case 'physSkillsPenalty': return `Perícias FOR/DES ${sign(eff.value || 0)}`;
+    case 'setMoveZero': return 'Mov. 0m';
+    case 'halveMove': return '½ Mov.';
+    case 'allSkills': return `Todas Perícias ${sign(eff.value || 0)}`;
+    case 'healPerDieBonus': return `+${eff.value || 1} cura/dado`;
+    case 'extraSkillCost': return `Custo +${eff.value || 1} PE`;
     case 'levelSteps': {
       const steps = Array.isArray(eff.steps) ? eff.steps : [];
       if (!steps.length) return 'Escala p/ nível';
@@ -3013,6 +3100,10 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   let hasAdrenalinaAbsoluta = false;
   let hasAtaqueInconsequente = false;
   let hasPreparacaoRapida = false;
+  let disableRD = false;
+  let capMoveVal = null;
+  let physSkillsPenalty = 0;
+  let healPerDieBonus = 0;
 
   const combatStylesActive = new Set();
   if (ownedSpecs.includes('Especialista em Combate')) {
@@ -3508,6 +3599,31 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
         derived._halveMove = true;
         break;
       }
+      case 'disableRD': {
+        disableRD = true;
+        break;
+      }
+      case 'capMove': {
+        const mv = Number(eff.value);
+        if (Number.isFinite(mv) && mv >= 0) {
+          capMoveVal = capMoveVal === null ? mv : Math.min(capMoveVal, mv);
+        }
+        break;
+      }
+      case 'meleeHitBonus': {
+        const mh = Number(eff.value) || 0;
+        weaponBonuses.meleeHit = (weaponBonuses.meleeHit || 0) + mh;
+        if (mh) weaponBonuses.sources.push(`${sourceLabel}: ${fmtSign(mh)} acerto CaC`);
+        break;
+      }
+      case 'physSkillsPenalty': {
+        physSkillsPenalty += Number(eff.value) || 0;
+        break;
+      }
+      case 'healPerDieBonus': {
+        healPerDieBonus += Number(eff.value) || 0;
+        break;
+      }
       case 'grantAlly': {
         autoAllyGrants.push({
           sourceKey: eff._sourceKey || `auto:${sourceLabel}:${autoAllyGrants.length}`,
@@ -3854,7 +3970,8 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     const def = (window.CATALOG?.aptitudes || []).find(x => x.name === a.name);
     return (a.category || def?.category || '') === 'Aura';
   }).map(a => a.name);
-  const maxConcentrarPre = 1 + (parseInt(c.aptitudeLevels?.energia || 0, 10));
+  const _compEnBonus = (c.trainings?.compreensao?.[1] ? 1 : 0) + ((c.trainings?.compreensao?.[4] && oc.trainingTargets?.compreensaoApt === 'energia') ? 1 : 0);
+  const maxConcentrarPre = 1 + Math.min(5, (parseInt(c.aptitudeLevels?.energia || 0, 10)) + _compEnBonus);
   const concDisabledValid = ownConcentrarAura
     ? Array.from(new Set((c.concentrarAuraDisabled || []).filter(n => ownedAuraApts.includes(n)))).slice(0, maxConcentrarPre)
     : [];
@@ -3917,6 +4034,12 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
       }
     });
   });
+  // v3.0: Treino de Compreensão (Completo) aplicado ANTES dos postAptHooks / Aura Elemental Aprimorada / Absorção!
+  const compAptTarget = oc.trainingTargets?.compreensaoApt || '';
+  if (c.trainings?.compreensao?.[4] && compAptTarget && aptLevels[compAptTarget] !== undefined) {
+    aptLevels[compAptTarget] = clamp(aptLevels[compAptTarget] + 1, 0, 5);
+    aptSources[compAptTarget].push('Treino de Compreensão (Completo): +1 nível');
+  }
 
   // Apply Equipped Special Items (Acessórios & Itens customizados)
   (c.inventory || []).forEach(it => {
@@ -3925,10 +4048,15 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     effs.forEach(ef => applyEffect(ef, `Item (${it.name})`));
   });
 
-  // Apply Equipped Weapons Cursed Properties
+  // Apply Equipped Weapons Cursed Properties (incl. v3.0 Manejo de Arma freeCursedProp + Reluzente)
   (c.weapons || []).forEach(w => {
     if (!w.equipped) return;
-    const props = w.cursedProps || [];
+    const manejoW = getManejoWeaponTraining(w, c);
+    const rawWProps = [...(w.cursedProps || [])];
+    if (manejoW.matched && manejoW.steps[4] && manejoW.freeCursedProp && !rawWProps.includes(manejoW.freeCursedProp)) {
+      rawWProps.push(manejoW.freeCursedProp);
+    }
+    const props = Array.from(new Set(rawWProps));
     if (props.includes('Catalisadora')) {
       applyEffect({ type: 'derived', target: 'cdBonus', value: 3 }, `Arma (${w.name}: Catalisadora)`);
     } else if (props.includes('Canalizadora')) {
@@ -3944,6 +4072,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
         applyEffect({ type: 'skillBonus', target: 'Acrobacia', value: 2 }, `Arma (${w.name}: Balanceada)`);
       }
       if (prop === 'Imponente') applyEffect({ type: 'skillBonus', target: 'Intimidação', value: 3 }, `Arma (${w.name}: Imponente)`);
+      if (prop === 'Reluzente') applyEffect({ type: 'skillBonus', target: 'Enganação', value: 3 }, `Arma (${w.name}: Reluzente)`);
     });
   });
 
@@ -4034,11 +4163,84 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     });
   });
 
-  // Apply Active Conditions
-  (c.activeConditions || []).forEach(condName => {
-    const condDef = (window.CATALOG?.conditions || []).find(x => x.name === condName);
-    if (condDef?.effects) {
-      condDef.effects.forEach(ef => applyEffect(ef, `Condição (${condName})`));
+  // Apply Active Conditions (v3.0: official + customConditions + stacks + cascading grantConditions, cycle-safe)
+  const officialCondList = Array.isArray(window.CATALOG?.conditions) ? window.CATALOG.conditions : [];
+  const customCondList = Array.isArray(c.customConditions) ? c.customConditions.filter(cc => cc && cc.name) : [];
+  const condLookup = new Map();
+  officialCondList.forEach(cd => { if (cd && cd.name) condLookup.set(cd.name, { kind: 'official', def: cd }); });
+  customCondList.forEach(cc => {
+    if (cc.id) condLookup.set(cc.id, { kind: 'custom', def: cc });
+    condLookup.set(cc.name, { kind: 'custom', def: cc });
+  });
+  const condStacksMap = (c.conditionStacks && typeof c.conditionStacks === 'object') ? c.conditionStacks : {};
+  const effectiveConditions = [];
+  const inheritedCondMap = {};
+  const resolvedCondIds = new Set();
+
+  function recordInherited(targetKey, fromLabel) {
+    if (!fromLabel) return;
+    if (!inheritedCondMap[targetKey]) inheritedCondMap[targetKey] = [];
+    if (!inheritedCondMap[targetKey].includes(fromLabel)) inheritedCondMap[targetKey].push(fromLabel);
+  }
+
+  function resolveConditionCascade(rawKey, inheritedFrom = null, activeStack = null) {
+    if (!rawKey) return;
+    const entry = condLookup.get(rawKey);
+    if (!entry) return;
+    const visitKey = entry.kind === 'custom' ? (entry.def.id || entry.def.name) : entry.def.name;
+    const displayName = entry.def.name;
+    if (inheritedFrom) {
+      recordInherited(visitKey, inheritedFrom);
+      recordInherited(displayName, inheritedFrom);
+    }
+    if (resolvedCondIds.has(visitKey)) return;
+    if (activeStack && activeStack.has(visitKey)) return; // cycle guard (A -> B -> A)
+    resolvedCondIds.add(visitKey);
+    const nextStack = activeStack ? new Set(activeStack) : new Set();
+    nextStack.add(visitKey);
+
+    if (entry.kind === 'official') {
+      effectiveConditions.push({ kind: 'official', key: visitKey, name: displayName, stacks: 1, inherited: !!inheritedFrom });
+      const lbl = `Condição (${displayName}${inheritedFrom ? ` ← ${inheritedFrom}` : ''})`;
+      (entry.def.effects || []).forEach(ef => applyEffect(ef, lbl));
+      return;
+    }
+
+    const cc = entry.def;
+    let stacks = 1;
+    if (cc.hasStacks) {
+      const rawS = parseInt(condStacksMap[cc.id] ?? condStacksMap[cc.name] ?? 0, 10) || 0;
+      const maxS = Math.max(1, parseInt(cc.maxStacks || 10, 10) || 10);
+      if (rawS <= 0 && !inheritedFrom) return;
+      stacks = clamp(rawS > 0 ? rawS : 1, 1, maxS);
+    }
+    const labelWithStack = cc.hasStacks ? `${displayName} ×${stacks}` : displayName;
+    const fullLbl = `Condição (${labelWithStack}${inheritedFrom ? ` ← ${inheritedFrom}` : ''})`;
+    effectiveConditions.push({ kind: 'custom', key: visitKey, id: cc.id, name: displayName, stacks, hasStacks: !!cc.hasStacks, color: cc.color || 'crimson', inherited: !!inheritedFrom });
+
+    // Base effects + base granted conditions
+    (cc.effects || []).forEach(ef => applyEffect(ef, fullLbl));
+    (cc.grantConditions || []).forEach(gKey => resolveConditionCascade(gKey, labelWithStack, nextStack));
+
+    // Stack tiers
+    if (cc.hasStacks && Array.isArray(cc.stackTiers) && cc.stackTiers.length) {
+      const sorted = cc.stackTiers
+        .filter(t => t && (parseInt(t.minStacks || 1, 10) || 1) <= stacks)
+        .sort((a, b) => (parseInt(a.minStacks || 1, 10) || 1) - (parseInt(b.minStacks || 1, 10) || 1));
+      const activeTiers = (cc.stackMode === 'replace' && sorted.length) ? [sorted[sorted.length - 1]] : sorted;
+      activeTiers.forEach(tier => {
+        const tLbl = `Condição (${displayName} ×${stacks}${inheritedFrom ? ` ← ${inheritedFrom}` : ''})`;
+        (tier.effects || []).forEach(ef => applyEffect(ef, tLbl));
+        (tier.grantConditions || []).forEach(gKey => resolveConditionCascade(gKey, `${displayName} ×${stacks}`, nextStack));
+      });
+    }
+  }
+
+  (c.activeConditions || []).forEach(condKey => resolveConditionCascade(condKey, null));
+  customCondList.forEach(cc => {
+    if (cc.hasStacks) {
+      const s = parseInt(condStacksMap[cc.id] ?? condStacksMap[cc.name] ?? 0, 10) || 0;
+      if (s > 0) resolveConditionCascade(cc.id || cc.name, null);
     }
   });
 
@@ -4425,7 +4627,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     : effectiveCtrlLv >= 9 ? '2º Grau'
     : effectiveCtrlLv >= 5 ? '3º Grau'
     : '4º Grau';
-  const ctrlMaxActive = ctrlLv > 0 ? (2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0)) : (1 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0));
+  const ctrlMaxActive = ctrlLv > 0 ? (2 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0)) : (1 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0));
 
   // v2.6/v2.7 Controlador Apogeu (Controle Sintonizado)
   if (ctrlLv >= 10 && oc.controladorApogeu === 'Controle Sintonizado') {
@@ -4566,12 +4768,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
       trainedSkillsPerks.push({ skill: skT, step2Adv: !!tp[1], step4Auto: !!tp[3], completeReroll5: !!tp[4] });
     }
   });
-  // Treino de Compreensão (Completo): +1 nível de aptidão alvo
-  const compAptTarget = oc.trainingTargets?.compreensaoApt || '';
-  if (c.trainings?.compreensao?.[4] && compAptTarget && aptLevels[compAptTarget] !== undefined) {
-    aptLevels[compAptTarget] = clamp(aptLevels[compAptTarget] + 1, 0, 5);
-    aptSources[compAptTarget].push('Treino de Compreensão (Completo): +1 nível');
-  }
+  // (v3.0: Treino de Compreensão Completo já aplicado antes de postAptHooks/Aura Elemental!)
   // Potencial Físico (Restringido): 2ª (+1 Dádiva), 4ª (+2 pts físicos superando limite), Completo (+⌊M/2⌋ Vigor/rodada)
   const pfSteps = c.trainings?.potencial_fisico || [];
   if (pfSteps[1]) {
@@ -4891,7 +5088,8 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     const pen = (s.attr === 'des' && s.name !== 'Luta' && s.name !== 'Pontaria') ? totalEquipPenalty : 0;
     const outros = parseInt(c.skillOutros?.[s.name] || 0, 10);
     const autoB = skillAuto[s.name].bonus;
-    const total = attrMod + halfLevel + mBonus + eBonus + pen + autoB + outros + allSkillsMod;
+    const physPen = (physSkillsPenalty && (effAttr === 'for' || effAttr === 'des')) ? physSkillsPenalty : 0;
+    const total = attrMod + halfLevel + mBonus + eBonus + pen + autoB + outros + allSkillsMod + physPen;
     const hasPhysDisadv = hasPhysicalSkillsDisadvantage && (effAttr === 'for' || effAttr === 'des' || effAttr === 'con');
 
     const sources = [
@@ -4902,6 +5100,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     if (eBonus) sources.push(`Especialista: +${eBonus}`);
     if (pen) sources.push(`Uniforme/Escudo: ${pen}`);
     if (allSkillsMod) sources.push(`Bônus/Condições Globais: ${fmtSign(allSkillsMod)}`);
+    if (physPen) sources.push(`Condição (FOR/DES): ${fmtSign(physPen)}`);
     if (hasPhysDisadv) sources.push('Desvantagem (Restrição Congênita)');
     sources.push(...skillAuto[s.name].sources);
     if (outros) sources.push(`Outros: ${fmtSign(outros)}`);
@@ -4932,6 +5131,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const atencao = 10 + skillsComputed['Percepção'].total + derived.atencao + parseInt(c.atencaoManual || 0, 10);
   let movimento = derived.movimento + parseInt(c.movimentoManual || 0, 10);
   if (derived._halveMove) movimento = Math.floor(movimento / 2);
+  if (capMoveVal !== null && movimento > capMoveVal) movimento = capMoveVal;
   if (derived._moveZero) movimento = 0;
 
   const espacosMax = Math.max(1, 8 + 2 * attrs.for.mod + derived.espacosMax + parseInt(c.espacosManual || 0, 10));
@@ -4987,11 +5187,11 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
 
   const nextLevelXP = level < 20 ? XP_TABLE[level] : XP_TABLE[19];
 
-  // Anatomies / Dadivas reference counts (informational ONLY)
+  // Anatomies / Dadivas reference counts (informational ONLY — general level unless explicit)
   const maxAnatomies = c.origin === 'Feto Amaldiçoado Híbrido' ? 1 + Math.floor(level / 5) : 0;
-  const maxDadivas = (restLv > 0 ? Math.floor(restLv / 4) : (c.origin === 'Restringido' ? Math.floor(level / 4) : 0)) + extraDadivaSlots;
+  const maxDadivas = ((restLv > 0 || c.origin === 'Restringido') ? Math.floor(level / 4) : 0) + extraDadivaSlots;
 
-  // Erguer Guarda (Esp. Combate): RD = Luta total + floor(combLv / 2)
+  // Erguer Guarda (Esp. Combate): RD = Luta total + floor(combLv / 2) — explicit "nível de especialista em combate"
   if (hasErguerGuarda) {
     const egVal = Math.max(0, (skillsComputed['Luta']?.total || 0) + Math.floor(combLv / 2));
     if (egVal > 0) {
@@ -4999,7 +5199,33 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
       derivedSources.rd.push(`Erguer Guarda (Luta+½Esp.C.): +${egVal}`);
     }
   }
-  const rdTotal = derived.rd + parseInt(c.rdManual || 0, 10);
+  let rdTotal = derived.rd + parseInt(c.rdManual || 0, 10);
+  if (disableRD) {
+    rdTotal = 0;
+    rdFisicaExtra = 0;
+    rdRangedExtra = 0;
+    rdAlma = 0;
+    alerts.push('Condição Fragilizado ativa: incapaz de receber RD de qualquer fonte.');
+  }
+
+  // v3.0 Shield Attack (Escudo Espinhoso / Destruidor / Avassalador — LB p. 176)
+  let shieldAttack = null;
+  if (shieldDef && shieldDef.id !== 'nenhum') {
+    const shSteps = shieldProps.includes('Avassalador') ? 3 : shieldProps.includes('Destruidor') ? 2 : shieldProps.includes('Espinhoso') ? 1 : 0;
+    if (shSteps > 0) {
+      const shDiceRes = stepWeaponDiceFormula('1d4', shSteps);
+      const shHit = (skillsComputed['Luta']?.total || 0) + (weaponBonuses.allHit || 0) + (weaponBonuses.meleeHit || 0);
+      const shMod = (attrs.for?.mod || 0) + (weaponBonuses.allDmg || 0) + (shDiceRes.flatBonus || 0);
+      shieldAttack = {
+        name: shieldDef.name,
+        steps: shSteps,
+        hitBonus: shHit,
+        dmgFormula: `${shDiceRes.dice}${shMod ? fmtSign(shMod) : ''}`,
+        critDmgFormula: doubleDiceForCrit(`${shDiceRes.dice}${shMod ? fmtSign(shMod) : ''}`, weaponBonuses.critExtraDice || 0),
+        propLabel: shSteps === 3 ? 'Avassalador' : shSteps === 2 ? 'Destruidor' : 'Espinhoso'
+      };
+    }
+  }
 
   // Per-specialization dynamic progression trackers (pp. 55–123)
   // Character level by default; spec level ONLY where explicitly stated in book ("nível de <Especialização>")!
@@ -5007,19 +5233,19 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const supDice = level >= 16 ? '6d10' : level >= 12 ? '6d8' : level >= 8 ? '3d12' : level >= 4 ? '2d12' : '2d6';
   const supHealMod = (supLv >= 20 ? supAttrMod * 2 : supAttrMod) + (supLv >= 10 ? maestria : 0);
   const specProgression = {
-    combatStyleSlots: (combLv > 0 ? (1 + (combLv >= 6 ? 1 : 0) + (combLv >= 12 ? 1 : 0)) : 0) + extraCombatStyleSlots,
+    combatStyleSlots: (combLv > 0 ? (1 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0)) : 0) + extraCombatStyleSlots,
     styleScale,
-    preparoMax: combLv > 0 ? combLv + maestria : 0,
+    preparoMax: combLv > 0 ? combLv + maestria : 0, // explicit "Nível de Esp. Combate + Maestria"
     execSilenciosaDice: combLv > 0 ? `${1 + Math.floor(level / 4)}d8` : '',
-    fundamentoSlots: tecLv > 0 ? (2 + (tecLv >= 6 ? 1 : 0) + (tecLv >= 12 ? 1 : 0) + (tecLv >= 18 ? 1 : 0) + extraFundamentoSlots) : 0,
-    lutManobras: lutLv > 0 ? 2 + (lutLv >= 6 ? 1 : 0) + (lutLv >= 12 ? 1 : 0) + (lutLv >= 18 ? 1 : 0) : 0,
+    fundamentoSlots: tecLv > 0 ? (2 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0) + extraFundamentoSlots) : 0,
+    lutManobras: lutLv > 0 ? 2 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0) : 0,
     lutUnarmedDie: lutLv >= 1 ? (level >= 17 ? '2d8' : level >= 13 ? '2d6' : level >= 9 ? '1d10' : level >= 5 ? '1d8' : '1d6') : '1d4',
-    ctrlActiveMax: ctrlLv > 0 ? 2 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0) : 0,
-    ctrlCmdMax: ctrlLv > 0 ? 1 + (ctrlLv >= 6 ? 1 : 0) + (ctrlLv >= 12 ? 1 : 0) + (ctrlLv >= 18 ? 1 : 0) : 0,
+    ctrlActiveMax: ctrlLv > 0 ? 2 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0) : 0,
+    ctrlCmdMax: ctrlLv > 0 ? 1 + (level >= 6 ? 1 : 0) + (level >= 12 ? 1 : 0) + (level >= 18 ? 1 : 0) : 0,
     ctrlEffectiveLv: ctrlLv > 0 ? ctrlLv + Math.floor((level - ctrlLv) / 2) : 0,
     supHealFormula: supLv > 0 ? `${supDice}${supHealMod ? fmtSign(supHealMod) : ''}` : '',
     supInspBonus: supLv >= 3 ? (level >= 17 ? 5 : level >= 13 ? 4 : level >= 9 ? 3 : level >= 5 ? 2 : 1) : 0,
-    supMedInfalivelUses: supLv >= 10 ? Math.floor(supLv / 2) + maestria : 0,
+    supMedInfalivelUses: supLv >= 10 ? Math.floor(level / 2) + maestria : 0,
     restSneakDice: restLv >= 2 ? (level >= 15 ? '6d8' : level >= 12 ? '5d8' : level >= 9 ? '4d8' : level >= 6 ? '3d8' : level >= 3 ? '2d8' : '1d8') : ''
   };
 
@@ -5184,6 +5410,20 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     kitsComputed,
     kitBuffsCalc: { armM, cookM, activeMeals },
     trainingCombatFlags,
+    shieldAttack,
+    conditionInfo: {
+      effectiveConditions,
+      inheritedMap: inheritedCondMap,
+      disableRD
+    },
+    trainingRollPerks: {
+      agilidadeCritRefl: !!(c.trainings?.agilidade?.[4]),
+      resistenciaCritFort: !!(c.trainings?.resistencia?.[4]),
+      resistenciaIgnoreDeath: !!(c.trainings?.resistencia?.[4]),
+      periciaCompleteSkills: trainedSkillsPerks.filter(p => p.completeReroll5).map(p => p.skill),
+      semblanteCativante: c.origin === 'Restringido' && (oc.dadivas || []).some(d => d && (typeof d === 'string' ? d === 'Semblante Cativante' : (d.name === 'Semblante Cativante' && d.active !== false))),
+      healPerDieBonus
+    },
     maldicaoManip: {
       active: isMaldicaoManip,
       extraInvocSlots: maldicaoExtraInvocSlots,

@@ -2271,3 +2271,139 @@ html[data-theme="light"] .skill-chip.selected {
   .skill-chip-grid { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
 }
 
+
+/* ==================== v3.0: CUSTOM CONDITIONS (STACKS + CASCADE) & PENDING CLAIMS ==================== */
+.pending-claims-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.pending-claims-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cond-sep {
+  color: var(--border-hi);
+  font-weight: 800;
+  margin: 0 2px;
+  user-select: none;
+}
+.cond-add-btn {
+  margin-left: 4px;
+  font-size: 0.7rem !important;
+  padding: 3px 8px !important;
+}
+.cond-chip.custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-style: dashed;
+  border-width: 1.5px;
+}
+.cond-chip.custom.crimson { border-color: rgba(225, 29, 72, 0.55); }
+.cond-chip.custom.gold { border-color: rgba(245, 158, 11, 0.6); }
+.cond-chip.custom.cyan { border-color: rgba(6, 182, 212, 0.55); }
+.cond-chip.custom.green { border-color: rgba(16, 185, 129, 0.55); }
+.cond-chip.custom.active { border-style: solid; }
+.cond-chip.custom.crimson.active { background: var(--crimson); border-color: #fff; color: #fff; }
+.cond-chip.custom.gold.active { background: #b45309; border-color: #fde68a; color: #fff; }
+.cond-chip.custom.cyan.active { background: #0e7490; border-color: #a5f3fc; color: #fff; }
+.cond-chip.custom.green.active { background: #047857; border-color: #a7f3d0; color: #fff; }
+.cond-chip.inherited {
+  border-style: dashed !important;
+  border-color: var(--gold) !important;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+.cond-inh-tag {
+  font-size: 0.64rem;
+  opacity: 0.92;
+  font-weight: 700;
+  margin-left: 2px;
+}
+.cond-custom-name {
+  cursor: pointer;
+}
+.cond-stack-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+  padding: 1px 3px;
+}
+.cond-stk-btn,
+.cond-edit-btn {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.22);
+  color: inherit;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1;
+  padding: 2px 5px;
+  min-height: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  box-shadow: none;
+}
+.cond-stk-btn:hover,
+.cond-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: none;
+}
+.cond-tier-card {
+  background: var(--surface-inset);
+  border: 1.5px solid var(--border-hi);
+  border-radius: 6px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+}
+.cond-grant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+html[data-theme="light"] .cond-stack-ctrl {
+  background: rgba(24, 24, 27, 0.1);
+}
+html[data-theme="light"] .cond-chip.custom.active .cond-stack-ctrl {
+  background: rgba(0, 0, 0, 0.2);
+}
+html[data-theme="light"] .cond-stk-btn,
+html[data-theme="light"] .cond-edit-btn {
+  border-color: rgba(24, 24, 27, 0.28);
+  background: rgba(255, 255, 255, 0.65);
+  color: #18181b;
+}
+html[data-theme="light"] .cond-chip.custom.active .cond-stk-btn,
+html[data-theme="light"] .cond-chip.custom.active .cond-edit-btn {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.2);
+  color: #fff;
+}
+html[data-theme="light"] .cond-chip.custom.gold.active {
+  background: #b45309;
+  border-color: #78350f;
+  color: #fff;
+}
+html[data-theme="light"] .cond-chip.custom.cyan.active {
+  background: #0e7490;
+  border-color: #164e63;
+  color: #fff;
+}
+html[data-theme="light"] .cond-chip.custom.green.active {
+  background: #047857;
+  border-color: #064e3b;
+  color: #fff;
+}
+html[data-theme="light"] .cond-chip.inherited {
+  border-color: #b45309 !important;
+  box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.35);
+}
+html[data-theme="light"] .cond-tier-card {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}

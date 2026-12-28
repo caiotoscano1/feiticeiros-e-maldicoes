@@ -1955,7 +1955,13 @@
       "cat": "Acessório",
       "cost": 2,
       "spaces": 1,
-      "desc": "Um pequeno amuleto com formato semelhante ao de um apanhador de sonhos, o qual atraí boas energias. Sempre que um portador do acessório for curado, recebe +1 de cura por dado, com um limite de cura adicional igual ao seu bônus de maestria."
+      "desc": "Um pequeno amuleto com formato semelhante ao de um apanhador de sonhos, o qual atraí boas energias. Sempre que um portador do acessório for curado, recebe +1 de cura por dado, com um limite de cura adicional igual ao seu bônus de maestria.",
+      "effects": [
+        {
+          "type": "healPerDieBonus",
+          "value": 1
+        }
+      ]
     },
     {
       "name": "Bracelete do Vigor",
@@ -1988,7 +1994,13 @@
       "cat": "Acessório",
       "cost": 2,
       "spaces": 1,
-      "desc": "Uma faixa que quando presa ao seu portador o permite focar e manter a concentração. Você recebe um bônus de +3 em testes para manter a concentração e, duas vezes por dia, você pode escolher não perder a concentração ao invés de realizar um teste."
+      "desc": "Uma faixa que quando presa ao seu portador o permite focar e manter a concentração. Você recebe um bônus de +3 em testes para manter a concentração e, duas vezes por dia, você pode escolher não perder a concentração ao invés de realizar um teste.",
+      "effects": [
+        {
+          "type": "grantNote",
+          "value": "Concentração: +3 (Faixa de Foco)"
+        }
+      ]
     },
     {
       "name": "Mix Energético Médio",
@@ -2069,7 +2081,31 @@
       "cat": "Talismã",
       "cost": 2,
       "spaces": 1,
-      "desc": "Um talismã confeccionado com foco na proteção contra uma fonte específica. Enquanto estiver usando o talismã protetivo, o usuário recebe resistência a um tipo de dano elemental a sua escolha. Só se pode utilizar um talismã por vez."
+      "desc": "Um talismã confeccionado com foco na proteção contra uma fonte específica. Enquanto estiver usando o talismã protetivo, o usuário recebe resistência a um tipo de dano elemental a sua escolha. Só se pode utilizar um talismã por vez.",
+      "auto": {
+        "choiceType": "choiceList",
+        "choiceLabel": "Tipo de Dano Protegido",
+        "choices": [
+          "Cortante",
+          "Impacto",
+          "Perfurante",
+          "Queimante",
+          "Congelante",
+          "Chocante",
+          "Ácido",
+          "Venenoso",
+          "Necrótico",
+          "Psíquico",
+          "Radiante",
+          "Força"
+        ],
+        "effects": [
+          {
+            "type": "grantResistance",
+            "target": "$choice"
+          }
+        ]
+      }
     },
     {
       "name": "Veneno Desnorteante",
@@ -2134,7 +2170,13 @@
       "cat": "Acessório",
       "cost": 3,
       "spaces": 1,
-      "desc": "Um pequeno adereço espiritual, semelhante a um chaveiro, o qual é capaz de absorver energia amaldiçoada a partir de vestígios. Sempre que eliminar um inimigo que possua energia amaldiçoada ou seja formado por energia, você recupera 2 pontos de energia amaldiçoada."
+      "desc": "Um pequeno adereço espiritual, semelhante a um chaveiro, o qual é capaz de absorver energia amaldiçoada a partir de vestígios. Sempre que eliminar um inimigo que possua energia amaldiçoada ou seja formado por energia, você recupera 2 pontos de energia amaldiçoada.",
+      "effects": [
+        {
+          "type": "grantNote",
+          "value": "Chaveiro Absorsor: +2 PE ao abater inimigo c/ energia"
+        }
+      ]
     },
     {
       "name": "Cinturão do Inabalável",
@@ -2336,7 +2378,16 @@
         {
           "type": "derived",
           "target": "ca",
-          "value": 2
+          "value": 4
+        },
+        {
+          "type": "derived",
+          "target": "rd",
+          "value": 3
+        },
+        {
+          "type": "grantNote",
+          "value": "Égida do Vigia: Isolante (2×) & Proteção Vigilante (4,5m)"
         }
       ]
     },
@@ -2350,7 +2401,11 @@
         {
           "type": "derived",
           "target": "ca",
-          "value": 2
+          "value": 4
+        },
+        {
+          "type": "grantNote",
+          "value": "Couraça do Guardião: Espinhos, Blindada, Resiliente & Ligação Protetiva"
         }
       ]
     },
@@ -2363,8 +2418,17 @@
       "effects": [
         {
           "type": "derived",
+          "target": "movimento",
+          "value": 3
+        },
+        {
+          "type": "derived",
           "target": "iniciativa",
           "value": 2
+        },
+        {
+          "type": "grantNote",
+          "value": "Manto Célere: Distorciva, Furtiva, Propulsora & +1 Reação/rodada"
         }
       ]
     }
@@ -5692,7 +5756,16 @@
     {
       "name": "Caído",
       "desc": "-5 em ataques corpo-a-corpo, -5 CA corpo-a-corpo (+5 à distância), movimento 4,5m.",
-      "effects": []
+      "effects": [
+        {
+          "type": "meleeHitBonus",
+          "value": -5
+        },
+        {
+          "type": "capMove",
+          "value": 4.5
+        }
+      ]
     },
     {
       "name": "Cego",
@@ -5706,6 +5779,13 @@
         {
           "type": "skillBonus",
           "target": "Reflexos",
+          "value": -5
+        },
+        {
+          "type": "halveMove"
+        },
+        {
+          "type": "physSkillsPenalty",
           "value": -5
         }
       ]
@@ -5755,6 +5835,13 @@
           "type": "derived",
           "target": "ca",
           "value": -2
+        },
+        {
+          "type": "halveMove"
+        },
+        {
+          "type": "allHitBonus",
+          "value": -2
         }
       ]
     },
@@ -5776,7 +5863,11 @@
     {
       "name": "Fragilizado",
       "desc": "Incapaz de receber resistência a dano de qualquer fonte.",
-      "effects": []
+      "effects": [
+        {
+          "type": "disableRD"
+        }
+      ]
     },
     {
       "name": "Imóvel",
