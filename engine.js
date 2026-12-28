@@ -1271,8 +1271,12 @@ function parsePortugueseModifiers(text) {
     addResult({ type: 'allDmgBonus' }, parseNum(m[1]), pos, m.index + m[0].length);
   }
 
-  // 7. Flat hit / attack bonus: "+2 no acerto", "+3 para acertar", "+2 em ataques", "+2 em rolagens de ataque"
-  const reHitA = /([+-]\s*\d+)(?!\s*d\d)\s+(?:no|de|em|na|para|nas?)\s+(?:(?:rolagens?|testes?)\s+de\s+)?(?:acerto|acertar|ataques?)\b(?!\s+de\s+tecnica)/g;
+  // 7. Flat hit / attack bonus: melee-specific first, then general "+2 no acerto", "-2 nos ataques"
+  const reMeleeHit = /([+-]\s*\d+)(?!\s*d\d)\s+(?:no|de|em|na|para|nas?|nos?)\s+(?:(?:rolagens?|testes?)\s+de\s+)?ataques?\s+corpo[\s-]a[\s-]corpo\b/g;
+  while ((m = reMeleeHit.exec(norm)) !== null) {
+    addResult({ type: 'meleeHitBonus' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
+  }
+  const reHitA = /([+-]\s*\d+)(?!\s*d\d)\s+(?:no|de|em|na|para|nas?|nos?)\s+(?:(?:rolagens?|testes?)\s+de\s+)?(?:acerto|acertar|ataques?)\b(?!\s+de\s+tecnica)/g;
   while ((m = reHitA.exec(norm)) !== null) {
     addResult({ type: 'allHitBonus' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
   }
@@ -1280,6 +1284,12 @@ function parsePortugueseModifiers(text) {
   while ((m = reHitB.exec(norm)) !== null) {
     const pos = m.index + m[0].lastIndexOf(m[1]);
     addResult({ type: 'allHitBonus' }, parseNum(m[1]), pos, m.index + m[0].length);
+  }
+
+  // v3.1: Detect skill cost increase BEFORE generic peMax target loop (prevents "+2 PE" false positive!)
+  const reCostAddPre = /\bcusto\b[^.;]{0,36}?(?:aumenta(?:do)?\s+em\s+|\+\s*)\+?(\d+)\s*(?:pe|pontos?\s+de\s+energia|vigor)?\b/g;
+  while ((m = reCostAddPre.exec(norm)) !== null) {
+    addResult({ type: 'derived', target: 'extraSkillCost' }, parseNum(m[1]), m.index, m.index + m[0].length);
   }
 
   // --- GENERIC ATTRIBUTES, DERIVED STATS, AND SKILLS ---
@@ -1357,7 +1367,8 @@ function parsePortugueseModifiers(text) {
     const reA = new RegExp(`${notCostBefore}${numPat}${unitPat}${notDamageAfter}\\s+(?:pontos?\\s+de\\s+)?(?:em|de|na|no|nas|nos|para|a|o)?\\s*(?:sua|seu|seus|suas)?\\s*(?:valor\\s+de\\s+)?\\b${tr}\\b`, 'g');
     while ((m = reA.exec(norm)) !== null) {
       const ctx = norm.slice(Math.max(0, m.index - 14), m.index);
-      if (/\b(custo|gasta|gastar|paga|pagar|consome|alcance|area|dano)\s*$/.test(ctx)) continue;
+      if (/\b(custo|gasta|gastar|gasto|paga|pagar|consome|alcance|area|dano)\s*$/.test(ctx)) continue;
+      if (t.effect.target === 'peMax' && /\b(custo|gasto|gasta|aumenta(?:do)?\s+o\s+custo)\b/.test(norm.slice(Math.max(0, m.index - 32), m.index + m[0].length + 12))) continue;
       addResult(t.effect, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
     }
 
@@ -1417,26 +1428,21 @@ function parsePortugueseModifiers(text) {
     }
   }
 
-  // Condition / debuff phrases (v3.0 custom conditions)
-  if (/\b(?:imovel|movimento\s*(?:se\s+torna|=|:)?\s*0\s*m?)\b/.test(norm)) {
+  // Condition / debuff phrases (v3.1 custom conditions)
+  if (/\b(?:imovel|(?:movimento|deslocamento)\s*(?:reduzido\s+a|se\s+torna|=|:)?\s*0\s*m?)\b/.test(norm)) {
     found.push({ type: 'setMoveZero', autoDetected: true });
   } else if (/\b(?:deslocamento|movimento)\s+(?:reduzido\s+a|cai\s+para\s+a?)\s+metade\b|\bmetade\s+do\s+(?:movimento|deslocamento)\b|\blento\b/.test(norm)) {
     found.push({ type: 'halveMove', autoDetected: true });
   }
-  const reAllSk = /([+-]\s*\d+)\s+(?:em|nas?|nos?)\s+(?:todos?\s+os?\s+)?(?:testes?\s+de\s+)?(?:pericias?|habilidades?)\b/g;
+  const reAllSk = /([+-]\s*\d+)\s+(?:em|nas?|nos?)\s+(?:tod[oa]s?\s+[oa]s?\s+)?(?:testes?\s+de\s+)?(?:pericias?|habilidades?)\b/g;
   while ((m = reAllSk.exec(norm)) !== null) {
     addResult({ type: 'allSkills' }, parseNum(m[1].replace(/\s+/g, '')), m.index, m.index + m[0].length);
   }
-  if (/\b(?:sem\s+rd|incapaz\s+de\s+receber\s+resistencia|fragilizado)\b/.test(norm)) {
+  if (/\b(?:sem\s+rd|incapaz\s+de\s+receber\s+(?:rd|resistencia)|fragilizado)\b/.test(norm)) {
     found.push({ type: 'disableRD', autoDetected: true });
   }
   if (/\bdesvantagem\s+em\s+(?:pericias|testes)\s+fisic/.test(norm)) {
     found.push({ type: 'physicalSkillsDisadvantage', autoDetected: true });
-  }
-  const reCostAdd = /\bcusto\b[^.;]{0,28}?\+\s*(\d+)/;
-  const mCost = reCostAdd.exec(norm);
-  if (mCost) {
-    addResult({ type: 'derived', target: 'extraSkillCost' }, parseNum(mCost[1]), mCost.index, mCost.index + mCost[0].length);
   }
   const reCapMv = /\b(?:movimento|deslocamento)\s+(?:maximo|max\.?|limitado\s+a)?\s*(?:de\s+)?(\d+(?:[.,]\d+)?)\s*m\b/;
   const mCapMv = reCapMv.exec(norm);
@@ -2155,11 +2161,14 @@ function computeTechSkillDamage(sk, c, calc) {
     breakdown.push(`Transfiguração Aprimorada (Tier ${tTier})`);
   }
 
+  const _emptyResMode = sk.resourceActionMode || (/curativa\s*\(pv\s*temp/i.test(sk.type || '') ? 'healOverflowTemp' : /^pv\s*tempor/i.test(sk.type || '') ? 'pvTemp' : /^pe\s*tempor/i.test(sk.type || '') ? 'peTemp' : /curativa/i.test(sk.type || '') ? 'heal' : '');
   if (!base && !manual) {
-    return { dmgFormula: '', autoDmgFormula: '', isManual: false, breakdown: [] };
+    return { dmgFormula: '', autoDmgFormula: '', isManual: false, isResourceSkill: !!_emptyResMode, resourceMode: _emptyResMode, breakdown: [] };
   }
   const lv = parseInt(sk.level || 0, 10);
-  const isDamageSkill = /dano|marcial|m[áa]xima/i.test(sk.type || '') || (/\d+d\d+/.test(base) && !/cura/i.test(sk.type || ''));
+  const resMode = sk.resourceActionMode || (/curativa\s*\(pv\s*temp/i.test(sk.type || '') ? 'healOverflowTemp' : /^pv\s*tempor/i.test(sk.type || '') ? 'pvTemp' : /^pe\s*tempor/i.test(sk.type || '') ? 'peTemp' : /curativa/i.test(sk.type || '') ? 'heal' : '');
+  const isResourceSkill = !!resMode;
+  const isDamageSkill = !isResourceSkill && (/dano|marcial|m[áa]xima/i.test(sk.type || '') || /\d+d\d+/.test(base));
   let flatBonus = isDamageSkill ? ((wb.allDmg || 0) + (wb.techDmgFlat || 0)) : 0;
   let extraDice = isDamageSkill ? (wb.techDmgDice || 0) : 0;
   const dieSteps = isDamageSkill ? (wb.dieSteps || 0) : 0;
@@ -2220,12 +2229,17 @@ function computeTechSkillDamage(sk, c, calc) {
   if (wb.techDmgFlat && isDamageSkill) breakdown.push(`Bônus Dano Téc.: ${fmtSign(wb.techDmgFlat)}`);
   if (extraTerms.length) breakdown.push(`Extra: +${extraTerms.join(' +')}`);
 
-  const autoRes = base ? applyDiceModifiers(base, { extraDice, dieSteps, flatBonus, extraTerms }) : { primary: '', display: '' };
+  const isPlainNum = base && /^\d+$/.test(base.trim());
+  const autoRes = base
+    ? (isResourceSkill && isPlainNum ? { primary: base.trim(), display: base.trim() } : applyDiceModifiers(base, { extraDice, dieSteps, flatBonus, extraTerms }))
+    : { primary: '', display: '' };
   const isManual = manual.length > 0;
   return {
     dmgFormula: isManual ? manual : autoRes.primary,
     autoDmgFormula: autoRes.display,
     isManual,
+    isResourceSkill,
+    resourceMode: resMode,
     breakdown
   };
 }
@@ -2365,7 +2379,7 @@ function formatEffectBadge(eff) {
     ca: 'CA', pvMax: 'PV', peMax: 'PE', vigorBonus: 'Vigor',
     movimento: 'm Mov.', iniciativa: 'Inic.', atencao: 'Atenção',
     cdBonus: 'CD', techHitBonus: 'Acerto Téc.', espacosMax: 'Espaços',
-    integridadeMax: 'Alma', rd: 'RD'
+    integridadeMax: 'Alma', rd: 'RD', extraSkillCost: 'PE Custo/Hab.'
   };
   switch (eff.type) {
     case 'attr': return `${sign(eff.value)} ${String(eff.target || '').toUpperCase()}`;
@@ -4310,7 +4324,12 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     amberExtraSteps
   };
 
-  // Allies & Companions System (LB pp. 176, 113, 365–367)
+  // Allies & Companions System (LB pp. 176, 113, 365–367) + v3.1 shared autoAllies across Nuclei/Puppets
+  [...(sharedNucleusBonuses?.autoAllies || []), ...(sharedPuppetContext?.autoAllies || [])].forEach(gr => {
+    if (gr && gr.sourceKey && !autoAllyGrants.some(x => x.sourceKey === gr.sourceKey)) {
+      autoAllyGrants.push(gr);
+    }
+  });
   const savedAllies = Array.isArray(c.allies) ? c.allies : [];
   const mergedAlliesRaw = [];
   const usedSavedIds = new Set();
@@ -5130,7 +5149,7 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const iniciativa = attrs.des.mod + derived.iniciativa + parseInt(c.iniciativaManual || 0, 10);
   const atencao = 10 + skillsComputed['Percepção'].total + derived.atencao + parseInt(c.atencaoManual || 0, 10);
   let movimento = derived.movimento + parseInt(c.movimentoManual || 0, 10);
-  if (derived._halveMove) movimento = Math.floor(movimento / 2);
+  if (derived._halveMove) movimento = Math.floor((movimento / 2) * 2) / 2;
   if (capMoveVal !== null && movimento > capMoveVal) movimento = capMoveVal;
   if (derived._moveZero) movimento = 0;
 
@@ -5167,8 +5186,8 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   const knownTechSkills = (c.technique?.skills || []).filter(sk => !sk.isMarca && !sk.isVariation).length;
 
   let maxTechSkillLevel = level >= 17 ? 5 : level >= 13 ? 4 : level >= 9 ? 3 : level >= 5 ? 2 : 1;
-  if (tecLv > 0) {
-    const tecMax = tecLv >= 15 ? 5 : tecLv >= 11 ? 4 : tecLv >= 7 ? 3 : tecLv >= 4 ? 2 : 1;
+  if (tecLv >= 4) {
+    const tecMax = level >= 15 ? 5 : level >= 11 ? 4 : level >= 7 ? 3 : 2;
     maxTechSkillLevel = Math.max(maxTechSkillLevel, tecMax);
   }
 

@@ -2406,6 +2406,11 @@
         {
           "type": "grantNote",
           "value": "Couraça do Guardião: Espinhos, Blindada, Resiliente & Ligação Protetiva"
+        },
+        {
+          "type": "derived",
+          "target": "rd",
+          "value": 2
         }
       ]
     },
@@ -2429,6 +2434,11 @@
         {
           "type": "grantNote",
           "value": "Manto Célere: Distorciva, Furtiva, Propulsora & +1 Reação/rodada"
+        },
+        {
+          "type": "skillBonus",
+          "target": "Furtividade",
+          "value": 3
         }
       ]
     }
