@@ -993,7 +993,7 @@ function renderHomeView() {
         <div class="home-kanji-bg" aria-hidden="true">呪術師録</div>
         <div class="home-cover-body">
           <div class="home-stamp-row">
-            <span class="home-mark">呪 F&amp;M v3.2</span>
+            <span class="home-mark">呪 F&amp;M v3.3</span>
             <span class="home-chapter-tag">LIVRO BÁSICO v2.0 + ENCICLOPÉDIA</span>
           </div>
           <h1>Feiticeiros<br/>&amp; Maldições</h1>
@@ -1298,13 +1298,13 @@ function renderHero(c, calc) {
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;">
           <strong style="color:var(--text-crimson-soft);">⚡ DOMÍNIO ATIVO: ${esc(calc.domain.name || calc.domain.type)}</strong>
           <span class="pill crimson">Rodada ${calc.domain.round}/${calc.domain.duration}</span>
-          ${c.technique?.domainAmpCD ? `<span class="pill cyan">+${calc.domain.tables.ampCD} CD</span>` : ''}
-          ${c.technique?.domainAmpDmg ? `<span class="pill gold">+${calc.domain.tables.ampDmg.dice}d +${calc.domain.tables.ampDmg.flat} Téc.</span>` : ''}
-          ${c.technique?.domainAmpIgnoreRD ? `<span class="pill">${esc(calc.domain.tables.ampIgnoreRD)}</span>` : ''}
+          ${calc.domain.ampCD ? `<span class="pill cyan">+${calc.domain.tables.ampCD} CD</span>` : ''}
+          ${calc.domain.ampDmg ? `<span class="pill gold">+${calc.domain.tables.ampDmg.dice}d +${calc.domain.tables.ampDmg.flat} Téc.</span>` : ''}
+          ${calc.domain.ampIgnoreRD ? `<span class="pill">${esc(calc.domain.tables.ampIgnoreRD)}</span>` : ''}
         </div>
         <div class="btn-pair">
           <button class="small cyan" onclick="advanceDomainRound()">Próx. Rodada</button>
-          ${c.technique?.domainEnvDmg ? `<button class="small gold" onclick="rollDomainEnvDamage()">Dano Amb. 🎲</button>` : ''}
+          ${calc.domain.envDmg ? `<button class="small gold" onclick="rollDomainEnvDamage()">Dano Amb. 🎲</button>` : ''}
           <button class="small" onclick="rollDomainClash()">Confronto 🎲</button>
           <button class="small danger" onclick="deactivateDomain()">Encerrar Domínio</button>
         </div>
@@ -1317,7 +1317,7 @@ function renderHero(c, calc) {
         </div>
         <div class="btn-pair">
           <button class="small" onclick="stepDomainBurnout(-1)">-1 Turno</button>
-          <button class="small cyan" onclick="healDomainBurnout()">Curar (-2 PE/ER)</button>
+          <button class="small cyan" onclick="healDomainBurnout()">Curar (-4 PE / 2 ER)</button>
         </div>
       </div>
     ` : '')}
@@ -6072,7 +6072,7 @@ function openImportOnlyScreen() {
 function openShareModal() {
   const c = currentChar();
   if (!c) { openImportOnlyScreen(); return; }
-  const payload = JSON.stringify({ system: 'Feiticeiros & Maldições v3.2', exportedAt: new Date().toISOString(), character: c });
+  const payload = JSON.stringify({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), character: c });
   const b64 = btoa(unescape(encodeURIComponent(payload)));
 
   openOverlay(`
@@ -7903,6 +7903,17 @@ function useConsumableItem(idx) {
     const adj = applyHealPerDieBonus(cons.dice, `Uso: ${it.name}`, calc);
     const healed = rollExpression(adj.label, adj.expr, 'normal') || 0;
     c.pvCur = Math.min(calc.pvMax, c.pvCur + healed);
+  } else if (cons.kind === 'pvFullCleanse') {
+    const removedCount = (c.activeConditions || []).length;
+    c.pvCur = calc.pvMax;
+    c.activeConditions = [];
+    c.conditionStacks = {};
+    showNoticeToast(`${it.name} usado`, `PV restaurados ao máximo (${calc.pvMax})${removedCount ? ` e ${removedCount} condição(ões)/veneno(s) removida(s)` : ''}!`, 'success');
+  } else if (cons.kind === 'pvFullPlusTemp') {
+    const tmp = (calc.level || 1) * (cons.tempMultLevel || 3);
+    c.pvCur = calc.pvMax;
+    c.pvTemp = Math.max(parseInt(c.pvTemp || 0, 10) || 0, tmp);
+    showNoticeToast(`${it.name} usado`, `PV restaurados ao máximo (${calc.pvMax}) e +${tmp} PV Temporários (3×Nível ${calc.level})!`, 'success');
   }
   if (it.qty > 1) it.qty -= 1; else c.inventory.splice(idx, 1);
   renderApp();
@@ -8301,10 +8312,10 @@ function doDeleteCharacter() {
 }
 function exportSingleJSON() {
   const c = currentChar();
-  downloadJSON({ system: 'Feiticeiros & Maldições v3.2', exportedAt: new Date().toISOString(), character: c }, `${c.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_') || 'ficha'}.fem.json`);
+  downloadJSON({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), character: c }, `${c.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_') || 'ficha'}.fem.json`);
 }
 function exportAllJSON() {
-  downloadJSON({ system: 'Feiticeiros & Maldições v3.2', exportedAt: new Date().toISOString(), characters, folders }, 'backup_todas_fichas_fem.json');
+  downloadJSON({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), characters, folders }, 'backup_todas_fichas_fem.json');
 }
 function downloadJSON(data, filename) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -8447,11 +8458,28 @@ function resetDomainSize() {
   renderApp();
 }
 
+function getTargetDomainTechObj(c, mode = 'view') {
+  const all = [c.technique, ...(Array.isArray(c.extraTechniques) ? c.extraTechniques : [])].filter(Boolean);
+  const activeView = getActiveTechObj(c);
+  if (mode === 'active') return all.find(tk => tk.domainActive) || activeView;
+  if (mode === 'burnout') {
+    if ((parseInt(activeView?.domainBurnout || 0, 10) || 0) > 0) return activeView;
+    return all.find(tk => (parseInt(tk.domainBurnout || 0, 10) || 0) > 0) || activeView;
+  }
+  return activeView;
+}
+
 function activateDomain() {
   const c = currentChar();
   if (!c) return;
   const dm = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c)).domain;
   const actT = getActiveTechObj(c);
+  [c.technique, ...(Array.isArray(c.extraTechniques) ? c.extraTechniques : [])].forEach(tk => {
+    if (tk && tk !== actT) {
+      tk.domainActive = false;
+      tk.domainRound = 0;
+    }
+  });
   const spendRes = spendCharPE(c, dm.peCost);
   const hadEnough = !spendRes.deficit;
   actT.domainActive = true;
@@ -8469,14 +8497,14 @@ function deactivateDomain() {
   const c = currentChar();
   if (!c) return;
   const dm = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c)).domain;
-  const actT = getActiveTechObj(c);
-  actT.domainActive = false;
-  actT.domainRound = 0;
-  actT.domainBurnout = dm.burnoutTurns;
+  const domT = getTargetDomainTechObj(c, 'active');
+  domT.domainActive = false;
+  domT.domainRound = 0;
+  domT.domainBurnout = dm.burnoutTurns;
   renderApp();
   showNoticeToast(
     'Domínio Encerrado',
-    `Exaustão de Técnica: ${dm.burnoutTurns} turno(s) (LB p. 211). Use "Curar (-2 PE/ER)" se tiver Energia Reversa.`,
+    `Exaustão de Técnica: ${dm.burnoutTurns} turno(s) (LB p. 211). Use "Curar (-4 PE / 2 ER)" se tiver Energia Reversa.`,
     'info'
   );
 }
@@ -8485,13 +8513,13 @@ function advanceDomainRound() {
   const c = currentChar();
   if (!c) return;
   const dm = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c)).domain;
-  const actT = getActiveTechObj(c);
-  actT.domainRound = (parseInt(actT.domainRound || 1, 10) || 1) + 1;
+  const domT = getTargetDomainTechObj(c, 'active');
+  domT.domainRound = (parseInt(domT.domainRound || 1, 10) || 1) + 1;
   renderApp();
-  if (actT.domainRound > dm.duration) {
+  if (domT.domainRound > dm.duration) {
     showNoticeToast(
       'Duração Padrão Excedida',
-      `Rodada ${actT.domainRound}/${dm.duration}: você pode manter manualmente ou clicar em "Encerrar".`,
+      `Rodada ${domT.domainRound}/${dm.duration}: você pode manter manualmente ou clicar em "Encerrar".`,
       'info'
     );
   }
@@ -8500,8 +8528,8 @@ function advanceDomainRound() {
 function stepDomainBurnout(delta) {
   const c = currentChar();
   if (!c) return;
-  const actT = getActiveTechObj(c);
-  actT.domainBurnout = Math.max(0, (parseInt(actT.domainBurnout || 0, 10) || 0) + delta);
+  const domT = getTargetDomainTechObj(c, 'burnout');
+  domT.domainBurnout = Math.max(0, (parseInt(domT.domainBurnout || 0, 10) || 0) + delta);
   renderApp();
 }
 
@@ -8511,14 +8539,16 @@ function healDomainBurnout() {
   const calc = computeSheetFull(c);
   const hasER = (calc.aptLevels?.reversa || 0) > 0 || (c.aptitudes || []).some(a => a && a.active !== false && /energia reversa/i.test(a.name || '')) || !!c.trainings?.energia_reversa?.[4];
   const cost = 4; // 2 ER = 4 PE (LB p. 291)
-  if ((c.peCur || 0) < cost) {
-    showNoticeToast('PE insuficiente', `Curar Exaustão de Técnica custa ${cost} PE (2 ER). Você tem ${c.peCur || 0} PE.`, 'error');
+  const availPE = (c.peCur || 0) + (c.peTemp || 0);
+  if (availPE < cost) {
+    showNoticeToast('PE insuficiente', `Curar Exaustão de Técnica custa ${cost} PE (2 ER). Você tem ${c.peCur || 0} PE${c.peTemp ? ` (+${c.peTemp} Temp)` : ''}.`, 'error');
     return;
   }
-  c.peCur -= cost;
-  getActiveTechObj(c).domainBurnout = 0;
+  const spendRes = spendCharPE(c, cost);
+  getTargetDomainTechObj(c, 'burnout').domainBurnout = 0;
   renderApp();
-  showNoticeToast('Exaustão Curada!', `Exaustão de técnica removida via Energia Reversa (-${cost} PE / 2 ER)${hasER ? '' : ' — aviso: personagem sem aptidão de Energia Reversa registrada'}.`, hasER ? 'success' : 'info');
+  const tempNote = spendRes.fromTemp > 0 ? `, ${spendRes.fromTemp} Temp` : '';
+  showNoticeToast('Exaustão Curada!', `Exaustão de técnica removida via Energia Reversa (-${cost} PE / 2 ER${tempNote})${hasER ? '' : ' — aviso: personagem sem aptidão de Energia Reversa registrada'}.`, hasER ? 'success' : 'info');
 }
 
 function rollDomainClash() {
@@ -9657,7 +9687,8 @@ function useTalentAction(name) {
     renderApp();
     showNoticeToast('Determinado a Viver!', 'Permaneceu com 1 PV em vez de cair nos testes de morte!', 'success');
   } else if (name === 'Reposição Sanguínea') {
-    const r = rollExpression('Reposição Sanguínea (Vigor Maldito)', '2d10', 'normal') || 0;
+    const adj = applyHealPerDieBonus('2d10', 'Reposição Sanguínea (Vigor Maldito)', calc);
+    const r = rollExpression(adj.label, adj.expr, 'normal') || 0;
     c.pvCur = Math.min(calc.pvMax, c.pvCur + r);
     renderApp();
   } else if (name === 'Regeneração Maior') {
@@ -9686,6 +9717,14 @@ function useSpecAction(idx) {
   const nm = sa.name;
   const isVig = calc.isRestringido;
   const payRes = (n) => { spendCharPE(c, n); };
+  if (!nm.startsWith('Manobra Finalizadora:') && (parseInt(sa.maxUses || 0, 10) || 0) > 0) {
+    const curU = (sa.curUses === null || sa.curUses === undefined) ? parseInt(sa.maxUses, 10) : parseInt(sa.curUses, 10);
+    if (curU <= 0) {
+      showNoticeToast('Sem usos restantes', `${nm} está com 0/${sa.maxUses} usos.`, 'info');
+      return;
+    }
+    sa.curUses = Math.max(0, curU - 1);
+  }
   if (nm === 'Sobrevivente') {
     const d = 1 + Math.floor(calc.level / 4);
     const adj = applyHealPerDieBonus(`${d}d6${fmtSign(calc.attrs.con?.mod || 0)}`, 'Sobrevivente (Cura)', calc);
@@ -9730,7 +9769,8 @@ function useSpecAction(idx) {
     showNoticeToast('Descarga Reanimadora (-5 PE)', 'Aliado nas portas da morte (≤4,5m) reanimado!', 'success');
   } else if (nm === 'Ainda de Pé') {
     const d = 1 + Math.floor(calc.level / 4);
-    const r = rollExpression('Ainda de Pé (Cura)', `${d}d10+${calc.level}`, 'normal') || 0;
+    const adj = applyHealPerDieBonus(`${d}d10+${calc.level}`, 'Ainda de Pé (Cura)', calc);
+    const r = rollExpression(adj.label, adj.expr, 'normal') || 0;
     c.pvCur = Math.min(calc.pvMax, Math.max(c.pvCur, 0) + r);
   } else if (nm === 'Resiliência pela Adrenalina') {
     payRes(1);
@@ -9748,7 +9788,6 @@ function useSpecAction(idx) {
     const costMatch = String(sa.cost || '').match(/\d+/);
     const cNum = costMatch ? parseInt(costMatch[0], 10) : 0;
     if (cNum > 0) payRes(cNum);
-    if ((sa.maxUses || 0) > 0) sa.curUses = Math.max(0, (sa.curUses ?? sa.maxUses) - 1);
     showNoticeToast(nm, `${cNum ? `-${cNum} ${isVig ? 'Vigor' : 'PE'} • ` : ''}${sa.desc || 'Habilidade usada!'}`.slice(0, 140), 'success');
   }
   renderApp();
@@ -10928,7 +10967,7 @@ function exportFolderBackup(scope = 'all') {
   let expFolders = folders;
   let expChars = characters;
   let linkedExtras = 0;
-  let fname = 'feiticeiros_e_maldicoes_backup_v3_2.json';
+  let fname = 'feiticeiros_e_maldicoes_backup_v3_3.json';
   if (scope !== 'all' && getFolderById(scope)) {
     const ids = getFolderDescendantIds(scope);
     expFolders = folders.filter(f => ids.has(f.id)).map(f => ({
@@ -10956,9 +10995,9 @@ function exportFolderBackup(scope = 'all') {
     linkedExtras = includedIds.size - baseChars.length;
     expChars = characters.filter(ch => includedIds.has(ch.id));
     const slug = getFolderById(scope).name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32) || 'pasta';
-    fname = `fem_pasta_${slug}_v3_2.json`;
+    fname = `fem_pasta_${slug}_v3_3.json`;
   }
-  const payload = { version: '3.2', system: 'Feiticeiros & Maldições v3.2', exportedAt: new Date().toISOString(), folders: expFolders, characters: expChars };
+  const payload = { version: '3.3', system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), folders: expFolders, characters: expChars };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -11904,7 +11943,7 @@ function promoteExtraTechniqueToPrimary(id) {
   const idx = (c.extraTechniques || []).findIndex(t => t && t.id === id);
   if (idx < 0) return;
   const et = c.extraTechniques[idx];
-  const fields = ['name', 'keyAttr', 'skill', 'cdManual', 'hitManual', 'basicDesc', 'domainName', 'domainType', 'domainDesc', 'domainEffects', 'domainActive', 'domainRound', 'domainBurnout', 'domainCostOverride', 'domainSizeDelta'];
+  const fields = ['name', 'keyAttr', 'skill', 'cdManual', 'hitManual', 'basicDesc', 'domainName', 'domainType', 'domainDesc', 'domainEffects', 'domainActive', 'domainRound', 'domainBurnout', 'domainCostOverride', 'domainSizeDelta', 'domainAmpDmg', 'domainAmpCD', 'domainAmpIgnoreRD', 'domainEnvDmg', 'domainEnvSlow', 'domainEnvCond', 'domainInverted', 'domainExtraDesc'];
   const oldPrim = {};
   fields.forEach(f => { oldPrim[f] = c.technique[f]; c.technique[f] = et[f]; et[f] = oldPrim[f]; });
   (c.technique.skills || []).forEach(sk => {

@@ -4530,6 +4530,14 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
   }
   const domainInfo = {
     active: !!tObj.domainActive,
+    techId: primaryDomOn ? 'primary' : (extraDomOn ? extraDomOn.id : (viewExtraTech ? viewExtraTech.id : 'primary')),
+    techName: tObj.name || '',
+    ampCD: !!tObj.domainAmpCD,
+    ampDmg: !!tObj.domainAmpDmg,
+    ampIgnoreRD: !!tObj.domainAmpIgnoreRD,
+    envDmg: !!tObj.domainEnvDmg,
+    envSlow: !!tObj.domainEnvSlow,
+    envCond: !!tObj.domainEnvCond,
     round: parseInt(tObj.domainRound || 0, 10) || 0,
     burnout: Math.max(0, parseInt(tObj.domainBurnout || 0, 10) || 0),
     name: tObj.domainName || '',

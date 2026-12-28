@@ -217,12 +217,12 @@ html = f"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feiticeiros & Maldições v3.2 — Ficha Automática</title>
+  <title>Feiticeiros & Maldições v3.3 — Ficha Automática</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Noto+Sans+JP:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e11d48' stroke='%23ffffff' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='900' font-size='14' fill='%23fff'%3E%E5%91%AA%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v3.2: consumo automático de PV/PE Temporários, custo unificado de técnicas no modal de detalhes, trava de nível 20 em multiclasse, evolução completa de núcleos ligados, Descanso Longo em todas as técnicas, limite natural de atributos no pop-up de evolução, integridade da alma em 0, backup/importação seguros e correções de CSS." />
+  <meta name="description" content="Aplicativo web estilo mangá (modo escuro e claro) com ficha 100% automática para Feiticeiros & Maldições v3.3: Domínio multi-técnica sincronizado (banner, ações e promoção completa), cura de Exaustão com PE Temporário (-4 PE / 2 ER), controle de usos em todas as habilidades especiais, Apanhador de Saúde em Reposição Sanguínea e Ainda de Pé, e consumíveis supremos de custo 4 (Pote de Espírito da Vida e Símbolo de Vida Absoluta)." />
   <script>try{{document.documentElement.dataset.theme=localStorage.getItem('fem_v2_theme')==='light'?'light':'dark';}}catch(e){{document.documentElement.dataset.theme='dark';}}</script>
   <style>
 {css}
@@ -234,7 +234,7 @@ html = f"""<!DOCTYPE html>
       <div class="brand" style="cursor:pointer" onclick="goHome()" title="Voltar para a tela inicial">
         <span class="brand-mark">呪 F&amp;M</span>
         <span>Feiticeiros &amp; Maldições</span>
-        <span class="brand-sub">v3.2</span>
+        <span class="brand-sub">v3.3</span>
       </div>
       <div class="topbar-utils">
         <button class="small" onclick="openFoldersOrganizer()" title="Organizar fichas em pastas e subpastas">📁 Pastas</button>
@@ -347,10 +347,10 @@ assert html_bytes < 1_000_000, f"Bundle exceeded 1 MB limit: {html_bytes} bytes"
 ARTIFACT.write_text(html, encoding="utf-8")
 
 META.write_text(json.dumps({
-    "summary": "Versão v3.2 (Shōnen Mangá, Modo Escuro & Claro, gzip+base64): correção dos 13 itens da varredura pós-v3.1 — consumo automático de PV Temporário e PE Temporário (spendCharPE + modRes, protegendo núcleos secundários); cálculo unificado de custo de habilidades de técnica no modal de detalhes (O Honrado, Economia, Familiaridade, Seis Olhos, Dominância, Manipulação, extraSkillCost e Vigor); trava de nível total 20 em multiclasse; evolução correta de núcleos ligados com multiclasse e atualização de PV/PE/Integridade/pendências em +1 Nív. Todos; Descanso Longo limpando Domínio/Exaustão em todas as técnicas; limite natural de atributo no pop-up de evolução; Integridade da Alma em 0 preservando moveZero; botões de cura/temp mesmo só com fórmula secundária e no modal de detalhes; escolha4/escolha3 visíveis; backup v3.2 incluindo vínculos e importação segura sem colisão de núcleo/crash vazio; escAttr em rolagem de acerto da técnica; e variáveis CSS corrigidas.",
+    "summary": "Versão v3.3 (Shōnen Mangá, Modo Escuro & Claro, gzip+base64): correção dos 6 itens da varredura pós-v3.2 — healDomainBurnout usando PE Temporário e rótulo -4 PE / 2 ER; Domínio multi-técnica sincronizado entre banner do topo e botões de ação (encerrar, avançar rodada, exaustão); promoteExtraTechniqueToPrimary trocando todos os 8 campos de amplificação/ambiente/inversão do Domínio; consumo/trava de curUses nas 16 habilidades especiais dedicadas de useSpecAction; Apanhador de Saúde em Reposição Sanguínea e Ainda de Pé; e consumíveis supremos de custo 4 (Pote de Espírito da Vida e Símbolo de Vida Absoluta).",
     "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "userFacing": True
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-print(f"Built v3.2 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | engine gz64={len(engine_gz_b64)} | app gz64={len(app_gz_b64)} | catalog gz64={len(catalog_gz_b64)}")
+print(f"Built v3.3 index.html and artifact: {html_bytes} UTF-8 bytes ({html_bytes / 1024:.1f} KB) | engine gz64={len(engine_gz_b64)} | app gz64={len(app_gz_b64)} | catalog gz64={len(catalog_gz_b64)}")
 

@@ -2352,14 +2352,23 @@
       "cat": "Espiritual",
       "cost": 4,
       "spaces": 1,
-      "desc": "Um pote com um misterioso espírito que é constituído de pura energia reversa, ao invés de energia amaldiçoada, servindo como uma fonte de vida: como uma ação bônus, você pode liberar o espírito e o comandar a curar uma pessoa dentro de 36 metros de você. A cura restaura completamente os pontos de vida da criatura e remove qualquer condição e veneno que ele possua."
+      "desc": "Um pote com um misterioso espírito que é constituído de pura energia reversa, ao invés de energia amaldiçoada, servindo como uma fonte de vida: como uma ação bônus, você pode liberar o espírito e o comandar a curar uma pessoa dentro de 36 metros de você. A cura restaura completamente os pontos de vida da criatura e remove qualquer condição e veneno que ele possua.",
+      "consumable": {
+        "kind": "pvFullCleanse",
+        "label": "PV Cheio + Limpa Cond."
+      }
     },
     {
       "name": "Símbolo de Vida Absoluta",
       "cat": "Espiritual",
       "cost": 4,
       "spaces": 1,
-      "desc": "Encravado e entalhado com os símbolos de absoluta saúde e vida, esse símbolo consegue canalizar em sua máxima a vida. Como uma ação livre, é possível o destruir para liberar energia em si mesmo, recuperando todos os seus pontos de vida, até o máximo, além de receber pontos de vida temporários igual ao triplo do seu nível de personagem."
+      "desc": "Encravado e entalhado com os símbolos de absoluta saúde e vida, esse símbolo consegue canalizar em sua máxima a vida. Como uma ação livre, é possível o destruir para liberar energia em si mesmo, recuperando todos os seus pontos de vida, até o máximo, além de receber pontos de vida temporários igual ao triplo do seu nível de personagem.",
+      "consumable": {
+        "kind": "pvFullPlusTemp",
+        "tempMultLevel": 3,
+        "label": "PV Cheio + 3×Nív Temp"
+      }
     },
     {
       "name": "Talismã do Ápice",
