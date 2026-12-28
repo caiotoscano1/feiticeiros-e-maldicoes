@@ -4837,6 +4837,9 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     soulTier = 'collapsed';
     soulAttrPenalty = -10;
     soulLabel = '☠️ 0: Alma Colapsada';
+    if (c.soulCriticalEffect === 'moveZero') {
+      derived._moveZero = true;
+    }
     alerts.push('CRÍTICO — Integridade da Alma em 0: sua alma perdeu a forma original (1 rodada para reverter antes de perder o controle!).');
   } else if (soulCurVal <= 10) {
     soulTier = 'critical';
