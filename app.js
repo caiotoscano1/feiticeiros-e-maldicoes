@@ -722,7 +722,7 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
     const _c = currentChar();
     if (_c && _c.soulCriticalEffect === 'disadvantage' && _c.origin !== 'Fantoche Definitivo') {
       const _cur = parseInt(_c.integridadeCur ?? 100, 10);
-      if (_cur > 0 && _cur <= 10) {
+      if (_cur <= 10) {
         mode = 'dis';
         soulDisadvNote = ' • Desv. Alma ≤10';
       }
@@ -737,6 +737,7 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
   let total = 0;
   const parts = [];
   let hasNat20 = false;
+  let critRoll = 0;
   let hasNat1 = false;
   let usedMode = 'normal';
 
@@ -760,9 +761,9 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
   for (const tok of tokens) {
     const sign = tok.startsWith('-') ? -1 : 1;
     const body = tok.replace(/^[+-]/, '');
-    const dm = body.match(/^(\d+)d(\d+)$/i);
+    const dm = body.match(/^(\d*)d(\d+)$/i);
     if (dm) {
-      const count = clamp(parseInt(dm[1], 10), 1, 50);
+      const count = clamp(dm[1] ? parseInt(dm[1], 10) : 1, 1, 50);
       const sides = clamp(parseInt(dm[2], 10), 2, 1000);
       if (count === 1 && sides === 20 && mode !== 'normal') {
         usedMode = mode;
@@ -771,6 +772,7 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
         const picked = mode === 'adv' ? Math.max(r1.val, r2.val) : Math.min(r1.val, r2.val);
         if (picked >= critThreshold) {
           hasNat20 = true;
+          critRoll = Math.max(critRoll, picked);
           if (critThreshold < 20) extraTags.push(`Crit ${critThreshold}+!`);
         }
         if (picked === 1) hasNat1 = true;
@@ -780,6 +782,7 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
         const r1 = rollOneD20();
         if (r1.val >= critThreshold) {
           hasNat20 = true;
+          critRoll = Math.max(critRoll, r1.val);
           if (critThreshold < 20) extraTags.push(`Crit ${critThreshold}+!`);
         }
         if (r1.val === 1) hasNat1 = true;
@@ -805,7 +808,7 @@ function rollExpression(label, expr, modeOverride = null, rollOpts = {}) {
   const tagTxt = extraTags.length ? ` • ${extraTags.join(' • ')}` : '';
   const entry = {
     time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    label: label + soulDisadvNote + tagTxt, expr, total, detail, hasNat20, hasNat1, mode: usedMode
+    label: label + soulDisadvNote + tagTxt, expr, total, detail, hasNat20, critRoll, hasNat1, mode: usedMode
   };
   diceHistory.unshift(entry);
   if (diceHistory.length > 25) diceHistory.pop();
@@ -820,7 +823,7 @@ function showDiceToast(entry) {
   const cls = entry.hasNat20 ? 'crit-toast' : entry.hasNat1 ? 'fail-toast' : '';
   const modeTag = entry.mode === 'adv' ? ' • Vantagem' : entry.mode === 'dis' ? ' • Desvantagem' : '';
   const critTag = entry.hasNat20
-    ? ' <span class="crit-nat20">CRÍTICO (20)!</span>'
+    ? ` <span class="crit-nat20">CRÍTICO (${entry.critRoll || 20})!</span>`
     : entry.hasNat1
       ? ' <span class="crit-nat1">DESASTRE (1)!</span>'
       : '';
@@ -993,7 +996,7 @@ function renderHomeView() {
         <div class="home-kanji-bg" aria-hidden="true">呪術師録</div>
         <div class="home-cover-body">
           <div class="home-stamp-row">
-            <span class="home-mark">呪 F&amp;M v3.3</span>
+            <span class="home-mark">呪 F&amp;M v3.4</span>
             <span class="home-chapter-tag">LIVRO BÁSICO v2.0 + ENCICLOPÉDIA</span>
           </div>
           <h1>Feiticeiros<br/>&amp; Maldições</h1>
@@ -1312,7 +1315,7 @@ function renderHero(c, calc) {
     ` : (calc.domain?.burnout > 0 ? `
       <div class="burnout-banner">
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-          <strong style="color:var(--text-gold-soft);">🔥 Exaustão de Técnica: ${calc.domain.burnout} turno(s)</strong>
+          <strong style="color:var(--text-gold-soft);">🔥 Exaustão de Técnica${(c.extraTechniques || []).length && calc.domain.burnoutTechName ? ` (${esc(calc.domain.burnoutTechName)})` : ''}: ${calc.domain.burnout} turno(s)</strong>
           <span class="small-text">Técnica travada após encerramento da expansão (LB p. 211).</span>
         </div>
         <div class="btn-pair">
@@ -6072,7 +6075,7 @@ function openImportOnlyScreen() {
 function openShareModal() {
   const c = currentChar();
   if (!c) { openImportOnlyScreen(); return; }
-  const payload = JSON.stringify({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), character: c });
+  const payload = JSON.stringify({ system: 'Feiticeiros & Maldições v3.4', exportedAt: new Date().toISOString(), character: c });
   const b64 = btoa(unescape(encodeURIComponent(payload)));
 
   openOverlay(`
@@ -8213,6 +8216,8 @@ function shortRest() {
     cr.econPeCur = rollExpression('Economia de Energia (Desc. Curto)', `${diceN}d${adv ? 6 : 4}`, 'normal') || 0;
   }
   if (cr.cargas) delete cr.cargas.resist_death;
+  cr.stacks = {};
+  if (c.kitBuffs && Array.isArray(c.kitBuffs.mealProps)) c.kitBuffs.mealProps = [];
   (c.shikigamis || []).forEach(sh => { if (sh) sh.wasDissipatedAtZero = false; });
   renderApp();
   showNoticeToast('Descanso Curto (2–4h)', `+${recPE} ${calc.isRestringido ? 'Vigor' : 'PE'} e recursos curtos restaurados!`, 'success');
@@ -8220,6 +8225,7 @@ function shortRest() {
 function longRest() {
   const c = currentChar(); const calc = computeSheet(c, getSharedNucleusBonuses(c), getSharedPuppetContext(c));
   c.pvCur = calc.pvMax; c.peCur = calc.peMax;
+  c.pvTemp = 0; c.peTemp = 0; c.integridadeTemp = 0;
   c.hitDiceSpent = { d12: 0, d10: 0, d8: 0 };
   const recInt = Math.max(0, calc.integridadeMax - (c.integridadeCur ?? calc.integridadeMax));
   c.integridadeCur = calc.integridadeMax;
@@ -8231,6 +8237,8 @@ function longRest() {
   cr.medInfalivelUses = calc.specProgression?.supMedInfalivelUses || 0;
   cr.purificacaoAlmaUses = calc.purificacaoAlmaUsesMax || 0;
   cr.cargas = {};
+  cr.stacks = {};
+  if (c.kitBuffs && Array.isArray(c.kitBuffs.mealProps)) c.kitBuffs.mealProps = [];
   cr.preparedTechs = ['', ''];
   c.concentrarAuraDisabled = [];
   c.empolgacao = (calc.specLevels?.['Lutador'] >= 20 ? 2 : 1);
@@ -8312,10 +8320,10 @@ function doDeleteCharacter() {
 }
 function exportSingleJSON() {
   const c = currentChar();
-  downloadJSON({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), character: c }, `${c.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_') || 'ficha'}.fem.json`);
+  downloadJSON({ system: 'Feiticeiros & Maldições v3.4', exportedAt: new Date().toISOString(), character: c }, `${c.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_') || 'ficha'}.fem.json`);
 }
 function exportAllJSON() {
-  downloadJSON({ system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), characters, folders }, 'backup_todas_fichas_fem.json');
+  downloadJSON({ system: 'Feiticeiros & Maldições v3.4', exportedAt: new Date().toISOString(), characters, folders }, 'backup_todas_fichas_fem.json');
 }
 function downloadJSON(data, filename) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -10967,7 +10975,7 @@ function exportFolderBackup(scope = 'all') {
   let expFolders = folders;
   let expChars = characters;
   let linkedExtras = 0;
-  let fname = 'feiticeiros_e_maldicoes_backup_v3_3.json';
+  let fname = 'feiticeiros_e_maldicoes_backup_v3_4.json';
   if (scope !== 'all' && getFolderById(scope)) {
     const ids = getFolderDescendantIds(scope);
     expFolders = folders.filter(f => ids.has(f.id)).map(f => ({
@@ -10995,9 +11003,9 @@ function exportFolderBackup(scope = 'all') {
     linkedExtras = includedIds.size - baseChars.length;
     expChars = characters.filter(ch => includedIds.has(ch.id));
     const slug = getFolderById(scope).name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32) || 'pasta';
-    fname = `fem_pasta_${slug}_v3_3.json`;
+    fname = `fem_pasta_${slug}_v3_4.json`;
   }
-  const payload = { version: '3.3', system: 'Feiticeiros & Maldições v3.3', exportedAt: new Date().toISOString(), folders: expFolders, characters: expChars };
+  const payload = { version: '3.4', system: 'Feiticeiros & Maldições v3.4', exportedAt: new Date().toISOString(), folders: expFolders, characters: expChars };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

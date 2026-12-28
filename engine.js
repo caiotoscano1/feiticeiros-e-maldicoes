@@ -4528,6 +4528,12 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     }
     (tObj.domainEffects || []).forEach(ef => applyEffect(ef, domLabel));
   }
+  const ownBurnout = Math.max(0, parseInt(tObj.domainBurnout || 0, 10) || 0);
+  const otherBurnoutTech = ownBurnout > 0
+    ? null
+    : [c.technique, ...(Array.isArray(c.extraTechniques) ? c.extraTechniques : [])].find(tk => tk && (parseInt(tk.domainBurnout || 0, 10) || 0) > 0);
+  const effectiveBurnout = ownBurnout > 0 ? ownBurnout : (otherBurnoutTech ? Math.max(0, parseInt(otherBurnoutTech.domainBurnout || 0, 10) || 0) : 0);
+  const burnoutTechName = ownBurnout > 0 ? (tObj.name || '') : (otherBurnoutTech ? (otherBurnoutTech.name || otherBurnoutTech.domainName || '') : '');
   const domainInfo = {
     active: !!tObj.domainActive,
     techId: primaryDomOn ? 'primary' : (extraDomOn ? extraDomOn.id : (viewExtraTech ? viewExtraTech.id : 'primary')),
@@ -4539,7 +4545,8 @@ function computeSheet(c, sharedNucleusBonuses = null, sharedPuppetContext = null
     envSlow: !!tObj.domainEnvSlow,
     envCond: !!tObj.domainEnvCond,
     round: parseInt(tObj.domainRound || 0, 10) || 0,
-    burnout: Math.max(0, parseInt(tObj.domainBurnout || 0, 10) || 0),
+    burnout: effectiveBurnout,
+    burnoutTechName,
     name: tObj.domainName || '',
     type: dType,
     peCost: dPeCost,
